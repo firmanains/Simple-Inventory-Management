@@ -16,7 +16,15 @@ import (
 )
 
 type fakeStockBatchRepo struct {
-	lockFIFOResult []domain.StockBatch
+	lockFIFOResult              []domain.StockBatch
+	lockBySourceInLineIDsResult []domain.StockBatch
+	lockByIDsResult             []domain.StockBatch
+
+	updateRemainingQtyCalls []struct {
+		id           uuid.UUID
+		remainingQty int
+	}
+	deactivateCalls []uuid.UUID
 }
 
 func (f *fakeStockBatchRepo) Create(ctx context.Context, batch *domain.StockBatch) error {
@@ -30,18 +38,23 @@ func (f *fakeStockBatchRepo) LockFIFOBatches(ctx context.Context, itemID, wareho
 }
 
 func (f *fakeStockBatchRepo) LockBySourceInLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockBatch, error) {
-	return nil, nil
+	return f.lockBySourceInLineIDsResult, nil
 }
 
 func (f *fakeStockBatchRepo) LockByIDs(ctx context.Context, ids []uuid.UUID) ([]domain.StockBatch, error) {
-	return nil, nil
+	return f.lockByIDsResult, nil
 }
 
 func (f *fakeStockBatchRepo) UpdateRemainingQty(ctx context.Context, id uuid.UUID, remainingQty int) error {
+	f.updateRemainingQtyCalls = append(f.updateRemainingQtyCalls, struct {
+		id           uuid.UUID
+		remainingQty int
+	}{id: id, remainingQty: remainingQty})
 	return nil
 }
 
 func (f *fakeStockBatchRepo) Deactivate(ctx context.Context, id uuid.UUID) error {
+	f.deactivateCalls = append(f.deactivateCalls, id)
 	return nil
 }
 
