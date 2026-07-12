@@ -156,6 +156,30 @@ func (m inventoryOutLineModel) toDomain() domain.InventoryOutLine {
 	}
 }
 
+type stockAllocationModel struct {
+	ID                 uuid.UUID  `db:"id"`
+	InventoryOutLineID uuid.UUID  `db:"inventory_out_line_id"`
+	StockBatchID       uuid.UUID  `db:"stock_batch_id"`
+	Quantity           int        `db:"quantity"`
+	ReleasedAt         *time.Time `db:"released_at"`
+	CreatedAt          time.Time  `db:"created_at"`
+	UpdatedAt          time.Time  `db:"updated_at"`
+	DeletedAt          *time.Time `db:"deleted_at"`
+}
+
+func (m stockAllocationModel) toDomain() domain.StockAllocation {
+	return domain.StockAllocation{
+		ID:                 m.ID,
+		InventoryOutLineID: m.InventoryOutLineID,
+		StockBatchID:       m.StockBatchID,
+		Quantity:           m.Quantity,
+		ReleasedAt:         m.ReleasedAt,
+		CreatedAt:          m.CreatedAt,
+		UpdatedAt:          m.UpdatedAt,
+		DeletedAt:          m.DeletedAt,
+	}
+}
+
 type stockBatchModel struct {
 	ID             uuid.UUID  `db:"id"`
 	ItemID         uuid.UUID  `db:"item_id"`
