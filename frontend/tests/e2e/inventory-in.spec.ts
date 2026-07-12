@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { gotoReady } from './helpers'
 
 function uniqueRef(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`
@@ -7,7 +8,7 @@ function uniqueRef(prefix: string) {
 test('create Inventory In via UI, it appears in the list, and posting flips the status badge', async ({ page }) => {
   const ref = uniqueRef('E2E-IN')
 
-  await page.goto('/inventory/in/create')
+  await gotoReady(page, '/inventory/in/create')
 
   await page.getByLabel('Reference Number').fill(ref)
   await page.getByLabel('Warehouse').selectOption({ index: 1 })
@@ -26,7 +27,7 @@ test('create Inventory In via UI, it appears in the list, and posting flips the 
   await expect(page.getByText('draft', { exact: true })).toBeVisible()
 
   // "muncul di list"
-  await page.goto('/inventory/in')
+  await gotoReady(page, '/inventory/in')
   const row = page.getByRole('row', { name: new RegExp(ref) })
   await expect(row).toBeVisible()
 
