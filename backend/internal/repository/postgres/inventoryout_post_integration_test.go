@@ -349,6 +349,82 @@ func TestInventoryOutPostUsecase_PostFlow_ConcurrentPostsDoNotOversell(t *testin
 	}
 }
 
+// TestInventoryOutPostUsecase_PostFlow_DoublePostSameDocumentConcurrencyLocksCorrectly
+// mirrors TestInventoryInPostUsecase_PostFlow_DoublePostConcurrencyLocksCorrectly
+// but for the *same* Out document (PRD.md §10: "Double-post ... dokumen
+// yang sama -> tepat satu sukses, lainnya 422"). The existing
+// ConcurrentPostsDoNotOversell test above only covers two *different*
+// Out documents racing for the same batch — that proves no oversell, not
+// that posting one document twice is rejected.
+func TestInventoryOutPostUsecase_PostFlow_DoublePostSameDocumentConcurrencyLocksCorrectly(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	w := createTestWarehouse(t, ctx, NewWarehouseRepository(db))
+	item := createTestItem(t, ctx, NewItemRepository(db))
+
+	inUC := usecase.NewInventoryInPostUsecase(
+		NewInventoryInRepository(db), NewStockBatchRepository(db), NewStockBalanceRepository(db), NewStockMovementRepository(db), NewTxManager(db), &countingBroadcaster{},
+	)
+	in := &domain.InventoryIn{ReferenceNumber: "REF-" + uniqueSuffix(), WarehouseID: w.ID, DocDate: time.Now(), Lines: []domain.InventoryInLine{{ItemID: item.ID, Quantity: 50, UnitCost: 10}}}
+	if err := NewInventoryInRepository(db).Create(ctx, in); err != nil {
+		t.Fatalf("create in: %v", err)
+	}
+	if _, err := inUC.Post(ctx, in.ID); err != nil {
+		t.Fatalf("post in: %v", err)
+	}
+
+	outRepo := NewInventoryOutRepository(db)
+	outUC := usecase.NewInventoryOutPostUsecase(
+		outRepo, NewStockBatchRepository(db), NewStockBalanceRepository(db), NewStockMovementRepository(db), NewStockAllocationRepository(db), NewTxManager(db), &countingBroadcaster{},
+	)
+	out := &domain.InventoryOut{ReferenceNumber: "REF-" + uniqueSuffix(), WarehouseID: w.ID, DocDate: time.Now(), Lines: []domain.InventoryOutLine{{ItemID: item.ID, Quantity: 10}}}
+	if err := outRepo.Create(ctx, out); err != nil {
+		t.Fatalf("create out: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, err := outUC.Post(ctx, out.ID)
+			errs[i] = err
+		}(i)
+	}
+	wg.Wait()
+
+	successes, rejections := 0, 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			successes++
+		case errors.Is(err, domain.ErrInvalidStatusTransition):
+			rejections++
+		default:
+			t.Fatalf("unexpected error from concurrent post: %v", err)
+		}
+	}
+	if successes != 1 || rejections != 1 {
+		t.Fatalf("expected exactly 1 success and 1 rejection, got successes=%d rejections=%d", successes, rejections)
+	}
+
+	balanceRepo := NewStockBalanceRepository(db)
+	bal, err := balanceRepo.LockForUpdate(ctx, item.ID, w.ID)
+	if err != nil || bal.Qty != 40 {
+		t.Fatalf("expected balance 50-10=40 (posted exactly once), got %+v err=%v", bal, err)
+	}
+
+	allocRepo := NewStockAllocationRepository(db)
+	allocs, err := allocRepo.ListUnreleasedByInventoryOutLineIDs(ctx, []uuid.UUID{out.Lines[0].ID})
+	if err != nil {
+		t.Fatalf("ListUnreleasedByInventoryOutLineIDs: %v", err)
+	}
+	if len(allocs) != 1 {
+		t.Fatalf("expected exactly 1 allocation (no double-post), got %d", len(allocs))
+	}
+}
+
 func TestInventoryOutPostUsecase_PostFlow_ConcurrentInAndOutKeepBalanceConsistent(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
