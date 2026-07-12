@@ -1,0 +1,38 @@
+version: "2"
+
+linters:
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        domain:
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: "github.com/jmoiron/sqlx"
+              desc: "domain must stay framework-free (Clean Architecture Dependency Rule, PLAN.md)"
+            - pkg: "github.com/gofiber/fiber"
+              desc: "domain must stay framework-free (Clean Architecture Dependency Rule, PLAN.md)"
+            - pkg: "github.com/gorilla/websocket"
+              desc: "domain must stay framework-free (Clean Architecture Dependency Rule, PLAN.md)"
+            - pkg: "yubiteck/backend/internal/usecase"
+              desc: "domain must not depend on outer layers (Clean Architecture Dependency Rule, PLAN.md)"
+            - pkg: "yubiteck/backend/internal/repository"
+              desc: "domain must not depend on outer layers (Clean Architecture Dependency Rule, PLAN.md)"
+            - pkg: "yubiteck/backend/internal/delivery"
+              desc: "domain must not depend on outer layers (Clean Architecture Dependency Rule, PLAN.md)"
+        usecase:
+          files:
+            - "**/internal/usecase/**"
+          deny:
+            - pkg: "github.com/jmoiron/sqlx"
+              desc: "usecase must stay framework-free (Clean Architecture Dependency Rule, PLAN.md)"
+            - pkg: "github.com/gofiber/fiber"
+              desc: "usecase must stay framework-free (Clean Architecture Dependency Rule, PLAN.md)"
+            - pkg: "github.com/gorilla/websocket"
+              desc: "usecase must stay framework-free (Clean Architecture Dependency Rule, PLAN.md)"
+            - pkg: "yubiteck/backend/internal/repository"
+              desc: "usecase must depend on domain interfaces, not concrete repository implementations (Clean Architecture Dependency Rule, PLAN.md)"
+            - pkg: "yubiteck/backend/internal/delivery"
+              desc: "usecase must not depend on outer layers (Clean Architecture Dependency Rule, PLAN.md)"
