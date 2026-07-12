@@ -1,6 +1,7 @@
 export default defineNuxtConfig({
   compatibilityDate: '2026-01-01',
   devtools: { enabled: true },
+  modules: ['@nuxtjs/tailwindcss'],
   runtimeConfig: {
     // Server-only (never sent to the client bundle): SSR/nitro runs inside
     // the backend's Docker network, where "localhost" would mean the
