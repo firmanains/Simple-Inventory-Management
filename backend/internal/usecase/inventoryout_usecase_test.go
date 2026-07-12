@@ -223,3 +223,74 @@ func TestInventoryOutUsecase_Delete_NotFound(t *testing.T) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
+
+// TestInventoryOutUsecase_GetLineAllocations covers the joined view backing
+// the Out detail endpoint's FIFO evidence (PRD.md §7 decision, 2026-07-13):
+// allocations joined with their origin batch's cost/date.
+func TestInventoryOutUsecase_GetLineAllocations(t *testing.T) {
+	lineID := uuid.New()
+	batchID := uuid.New()
+	receivedAt := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	releasedAt := time.Now()
+
+	tests := []struct {
+		name           string
+		allocationRepo *fakeStockAllocationRepo
+		batchRepo      *fakeStockBatchRepo
+		lineIDs        []uuid.UUID
+		want           []LineAllocation
+	}{
+		{
+			name:           "no allocations returns nil",
+			allocationRepo: &fakeStockAllocationRepo{},
+			batchRepo:      &fakeStockBatchRepo{},
+			lineIDs:        []uuid.UUID{lineID},
+			want:           nil,
+		},
+		{
+			name: "joins allocation with origin batch cost and date",
+			allocationRepo: &fakeStockAllocationRepo{listByLineIDsResult: []domain.StockAllocation{
+				{InventoryOutLineID: lineID, StockBatchID: batchID, Quantity: 50},
+			}},
+			batchRepo: &fakeStockBatchRepo{getByIDsResult: []domain.StockBatch{
+				{ID: batchID, ReceivedAt: receivedAt, UnitCost: 10},
+			}},
+			lineIDs: []uuid.UUID{lineID},
+			want: []LineAllocation{
+				{InventoryOutLineID: lineID, StockBatchID: batchID, Quantity: 50, UnitCost: 10, ReceivedAt: receivedAt},
+			},
+		},
+		{
+			name: "carries released_at through for cancelled documents",
+			allocationRepo: &fakeStockAllocationRepo{listByLineIDsResult: []domain.StockAllocation{
+				{InventoryOutLineID: lineID, StockBatchID: batchID, Quantity: 50, ReleasedAt: &releasedAt},
+			}},
+			batchRepo: &fakeStockBatchRepo{getByIDsResult: []domain.StockBatch{
+				{ID: batchID, ReceivedAt: receivedAt, UnitCost: 10},
+			}},
+			lineIDs: []uuid.UUID{lineID},
+			want: []LineAllocation{
+				{InventoryOutLineID: lineID, StockBatchID: batchID, Quantity: 50, UnitCost: 10, ReceivedAt: receivedAt, ReleasedAt: &releasedAt},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{}, tt.allocationRepo, tt.batchRepo, &fakeTxManager{})
+
+			got, err := uc.GetLineAllocations(context.Background(), tt.lineIDs)
+			if err != nil {
+				t.Fatalf("GetLineAllocations: %v", err)
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("expected %d allocations, got %d: %+v", len(tt.want), len(got), got)
+			}
+			for i := range tt.want {
+				if got[i] != tt.want[i] {
+					t.Fatalf("allocation %d: expected %+v, got %+v", i, tt.want[i], got[i])
+				}
+			}
+		})
+	}
+}
