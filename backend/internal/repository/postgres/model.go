@@ -104,6 +104,58 @@ func (m inventoryInLineModel) toDomain() domain.InventoryInLine {
 	}
 }
 
+type inventoryOutModel struct {
+	ID              uuid.UUID  `db:"id"`
+	ReferenceNumber string     `db:"reference_number"`
+	WarehouseID     uuid.UUID  `db:"warehouse_id"`
+	DocDate         time.Time  `db:"doc_date"`
+	Status          string     `db:"status"`
+	Note            *string    `db:"note"`
+	PostedAt        *time.Time `db:"posted_at"`
+	CancelledAt     *time.Time `db:"cancelled_at"`
+	CreatedAt       time.Time  `db:"created_at"`
+	UpdatedAt       time.Time  `db:"updated_at"`
+	DeletedAt       *time.Time `db:"deleted_at"`
+}
+
+func (m inventoryOutModel) toDomain() domain.InventoryOut {
+	return domain.InventoryOut{
+		ID:              m.ID,
+		ReferenceNumber: m.ReferenceNumber,
+		WarehouseID:     m.WarehouseID,
+		DocDate:         m.DocDate,
+		Status:          domain.DocumentStatus(m.Status),
+		Note:            m.Note,
+		PostedAt:        m.PostedAt,
+		CancelledAt:     m.CancelledAt,
+		CreatedAt:       m.CreatedAt,
+		UpdatedAt:       m.UpdatedAt,
+		DeletedAt:       m.DeletedAt,
+	}
+}
+
+type inventoryOutLineModel struct {
+	ID             uuid.UUID  `db:"id"`
+	InventoryOutID uuid.UUID  `db:"inventory_out_id"`
+	ItemID         uuid.UUID  `db:"item_id"`
+	Quantity       int        `db:"quantity"`
+	CreatedAt      time.Time  `db:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at"`
+	DeletedAt      *time.Time `db:"deleted_at"`
+}
+
+func (m inventoryOutLineModel) toDomain() domain.InventoryOutLine {
+	return domain.InventoryOutLine{
+		ID:             m.ID,
+		InventoryOutID: m.InventoryOutID,
+		ItemID:         m.ItemID,
+		Quantity:       m.Quantity,
+		CreatedAt:      m.CreatedAt,
+		UpdatedAt:      m.UpdatedAt,
+		DeletedAt:      m.DeletedAt,
+	}
+}
+
 type stockBatchModel struct {
 	ID             uuid.UUID  `db:"id"`
 	ItemID         uuid.UUID  `db:"item_id"`
