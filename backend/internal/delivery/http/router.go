@@ -1,0 +1,24 @@
+package http
+
+import (
+	"github.com/gofiber/fiber/v2"
+	"github.com/jmoiron/sqlx"
+
+	"yubiteck/backend/internal/repository/postgres"
+	"yubiteck/backend/internal/usecase"
+)
+
+// RegisterRoutes wires repositories, usecases, and handlers, then attaches
+// all /api routes to app.
+func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
+	warehouseHandler := NewWarehouseHandler(usecase.NewWarehouseUsecase(postgres.NewWarehouseRepository(db)))
+	itemHandler := NewItemHandler(usecase.NewItemUsecase(postgres.NewItemRepository(db)))
+
+	api := app.Group("/api")
+
+	api.Post("/warehouses", warehouseHandler.Create)
+	api.Get("/warehouses", warehouseHandler.List)
+
+	api.Post("/items", itemHandler.Create)
+	api.Get("/items", itemHandler.List)
+}

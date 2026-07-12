@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	httpdelivery "yubiteck/backend/internal/delivery/http"
 	"yubiteck/backend/internal/infrastructure/config"
 	"yubiteck/backend/internal/infrastructure/database"
 	"yubiteck/backend/internal/seed"
@@ -50,6 +51,8 @@ func main() {
 	app.Get("/healthz", func(c *fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusOK)
 	})
+
+	httpdelivery.RegisterRoutes(app, conn)
 
 	go func() {
 		if err := app.Listen(":" + cfg.Port); err != nil {
