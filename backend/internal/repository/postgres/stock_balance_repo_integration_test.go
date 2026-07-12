@@ -111,3 +111,42 @@ func TestStockBalanceRepository_GetByItemIDAndGetByWarehouseID(t *testing.T) {
 		t.Fatalf("expected 2 balances for warehouse A across items, got %d (total %d)", len(byWarehouse), total)
 	}
 }
+
+func TestStockBalanceRepository_GetByWarehouseID_Pagination(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	w := createTestWarehouse(t, ctx, NewWarehouseRepository(db))
+	repo := NewStockBalanceRepository(db)
+
+	for i := range 3 {
+		item := createTestItem(t, ctx, NewItemRepository(db))
+		if err := repo.EnsureExists(ctx, item.ID, w.ID); err != nil {
+			t.Fatalf("EnsureExists %d: %v", i, err)
+		}
+		if err := repo.AdjustQty(ctx, item.ID, w.ID, 1); err != nil {
+			t.Fatalf("AdjustQty %d: %v", i, err)
+		}
+	}
+
+	page1, total, err := repo.GetByWarehouseID(ctx, w.ID, 1, 2)
+	if err != nil {
+		t.Fatalf("GetByWarehouseID page 1: %v", err)
+	}
+	if total != 3 {
+		t.Fatalf("expected total 3, got %d", total)
+	}
+	if len(page1) != 2 {
+		t.Fatalf("expected page size 2, got %d", len(page1))
+	}
+
+	page2, total, err := repo.GetByWarehouseID(ctx, w.ID, 2, 2)
+	if err != nil {
+		t.Fatalf("GetByWarehouseID page 2: %v", err)
+	}
+	if total != 3 {
+		t.Fatalf("expected total 3, got %d", total)
+	}
+	if len(page2) != 1 {
+		t.Fatalf("expected 1 row on page 2, got %d", len(page2))
+	}
+}
