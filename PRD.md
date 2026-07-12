@@ -125,7 +125,7 @@ di bawah). Semua PK `UUID` (`gen_random_uuid()`).
 | Kolom | Tipe | Keterangan |
 |---|---|---|
 | id | UUID | PK |
-| reference_number | string, **UNIQUE** | Nomor dokumen dari user |
+| reference_number | string, **UNIQUE** (partial: `WHERE deleted_at IS NULL`, lihat Section 3 keputusan #6) | Nomor dokumen dari user |
 | warehouse_id | FK → warehouses.id | |
 | doc_date | date | Tanggal dokumen |
 | status | enum(`draft`,`posted`,`cancelled`) | default `draft` |
@@ -221,6 +221,14 @@ pernah mengubah baris lama.
 > — audit per batch tetap akurat. Sama untuk cancel Out (satu
 > `REVERSAL_OUT` per batch yang di-release).
 
+**Penegakan level DB (defense-in-depth):** selain disiplin aplikasi
+(repository `stock_movements` cuma punya method `Create` — tidak ada
+`Update`/`Delete` sama sekali, lihat `PLAN.md` Struktur Repo), migration
+memasang trigger `BEFORE UPDATE OR DELETE ON stock_movements` yang
+`RAISE EXCEPTION`. Konsisten dengan CHECK constraint di `stock_batches`
+(Section 4.7) yang juga defense-in-depth di level DB, bukan hanya
+disiplin aplikasi. Test wajib ada di Section 9.
+
 ## 5. Error Codes
 
 Satu tempat pemetaan: `error_mapper.go` di layer delivery. **Dilarang**
@@ -311,6 +319,34 @@ gerbang antrean yang andal. Item/warehouse berbeda tetap paralel; hanya
 7. Status → `cancelled`, `cancelled_at=now`.
 8. COMMIT → broadcast.
 
+### 6.6 Realtime Event Payload
+
+Setiap "→ broadcast" di 6.1-6.5 mengirim event dengan shape:
+
+```json
+{
+  "event": "stock.updated",
+  "item_id": "...", "sku": "...",
+  "warehouse_id": "...", "warehouse_code": "...",
+  "qty": 123,
+  "change": { "type": "IN|OUT|REVERSAL_IN|REVERSAL_OUT", "quantity": 10 },
+  "reference": { "type": "inventory_in|inventory_out", "id": "...", "reference_number": "..." },
+  "timestamp": "RFC3339"
+}
+```
+
+- `qty` adalah saldo **terkini** `(item, warehouse)` setelah operasi
+  (bukan delta) — nilai ini yang langsung dipakai frontend untuk
+  menimpa baris `/stock` tanpa refetch.
+- Satu dokumen yang menyentuh **N pasangan** `(item, warehouse)`
+  menghasilkan **N event terpisah**, satu per pasangan — bukan satu
+  event gabungan. Sejalan dengan `stock_movements` yang juga satu baris
+  per batch tersentuh (Section 4.10).
+- Broadcast **global** — semua client terhubung menerima semua event,
+  tidak ada per-room/per-warehouse subscription.
+- Dikirim **setelah COMMIT sukses** (Section 3 keputusan #7), tidak
+  pernah di dalam transaction.
+
 ## 7. API & Pagination
 
 Endpoint persis seperti `SPEC.md` (prefix `/api`). Tambahkan `GET
@@ -338,6 +374,18 @@ POST   /api/inventory-outs/:id/post
 POST   /api/inventory-outs/:id/cancel
 ```
 
+### Semantik `PUT` (edit draft)
+
+`PUT /api/inventory-ins/:id` dan `PUT /api/inventory-outs/:id` **replace
+seluruh line items** dalam satu transaction: hapus semua line lama,
+insert line baru dari payload — bukan patch per line. Aman karena
+`draft` belum punya efek stok (belum melahirkan batch/movement apa pun).
+Field header (`reference_number`, `warehouse_id`, `doc_date`, `note`)
+ikut diperbarui dari payload yang sama.
+
+Status selain `draft` → 422 `INVALID_STATUS_TRANSITION` (Section 3
+keputusan #5).
+
 ### Stock
 ```
 GET    /api/items/:item_id/stock
@@ -345,6 +393,21 @@ GET    /api/items/:item_id/stock/movements
 GET    /api/warehouses/:warehouse_id/stock
 WS     /api/stock/realtime
 ```
+
+Response shapes:
+- `GET /api/items/:item_id/stock` →
+  ```json
+  { "item": {...}, "total_qty": 123, "balances": [{ "warehouse": {...}, "qty": 50 }] }
+  ```
+  `total_qty` = jumlah `qty` lintas semua warehouse untuk item ini;
+  `balances` = breakdown per warehouse.
+- `GET /api/warehouses/:warehouse_id/stock` → list `{ "item": {...}, "qty": ... }`
+  untuk gudang itu, dibungkus pagination shape yang sama dengan
+  "Response list" di bawah (`data/total/page/per_page/last_page`).
+- `GET /api/items/:item_id/stock/movements` → ledger `stock_movements`
+  untuk item itu, newest first, dibungkus pagination shape yang sama;
+  tiap baris menyertakan `type`, `quantity`, `reference` (`type` + `id`),
+  `stock_batch_id`.
 
 ### Master data (dibutuhkan sebagai FK, minimal)
 ```
@@ -376,6 +439,16 @@ Wajib berbentuk:
 | `/inventory/out/[id]` | Detail + **FIFO allocation per line** (batch mana, qty berapa) — bukti FIFO di UI |
 | `/stock` | Dashboard realtime |
 
+### Halaman `/stock`
+
+Tabel baris per **`(item × warehouse)`** — bukan per item — dengan
+kolom: SKU, nama item, warehouse code, qty. Filter warehouse (dropdown,
+diisi dari `GET /api/warehouses`). Baris **flash-highlight** saat qty
+berubah via event realtime; matching baris pakai `(item_id,
+warehouse_id)` gabungan dari event (Section 6.6), bukan `item_id` saja
+— supaya perubahan di satu warehouse tidak menyalakan highlight di
+baris warehouse lain untuk item yang sama.
+
 ### UX wajib (TC-10)
 - Status badge: `draft`=grey, `posted`=green, `cancelled`=red.
 - Post/Cancel selalu pakai confirmation dialog.
@@ -397,6 +470,18 @@ Komponen dilarang panggil `$fetch` langsung. Base URL hanya di
 - SSR/nitro: `http://backend:8080`.
 - Via `NUXT_PUBLIC_API_BASE` dan `NUXT_PUBLIC_WS_URL`.
 - Backend CORS untuk origin frontend (configurable via env).
+
+### Sumber dropdown item/warehouse di form create
+
+SPEC.md tidak meminta halaman CRUD item/warehouse, jadi form
+`/inventory/in/create` dan `/inventory/out/create` memilih item &
+warehouse lewat **dropdown**, diisi dari `GET /api/items` dan `GET
+/api/warehouses`. **Dilarang** ada input UUID manual di form.
+
+**Konsekuensi:** seed data (PLAN.md Phase 12) adalah **prasyarat
+demo**, bukan bonus — tanpa seed, dropdown kosong dan reviewer tidak
+bisa membuat dokumen apa pun lewat UI. PLAN.md Phase 12 dikerjakan
+sebelum Phase 13 (frontend) dan tidak boleh dipotong meski waktu mepet.
 
 ## 9. Test Coverage — dipetakan langsung ke TC-01..TC-10
 
@@ -442,6 +527,9 @@ harus menyebut TC yang dipenuhi.
 - Append-only: cancel tidak pernah menghapus/mengubah baris
   `stock_movements` — hanya menambah reversal (verifikasi baris lama
   utuh).
+- Append-only di level DB: percobaan `UPDATE`/`DELETE` langsung ke
+  `stock_movements` (bypass aplikasi, raw SQL di test) harus gagal
+  karena trigger `RAISE EXCEPTION` (Section 4.10).
 
 ### E2E Playwright — hanya 2 skenario (hemat waktu, deadline 2 hari)
 - TC-10: dua browser context terpisah — post di context A, qty di
