@@ -13,6 +13,10 @@ import (
 func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
 	warehouseHandler := NewWarehouseHandler(usecase.NewWarehouseUsecase(postgres.NewWarehouseRepository(db)))
 	itemHandler := NewItemHandler(usecase.NewItemUsecase(postgres.NewItemRepository(db)))
+	inventoryInHandler := NewInventoryInHandler(usecase.NewInventoryInUsecase(
+		postgres.NewInventoryInRepository(db),
+		postgres.NewTxManager(db),
+	))
 
 	api := app.Group("/api")
 
@@ -21,4 +25,10 @@ func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
 
 	api.Post("/items", itemHandler.Create)
 	api.Get("/items", itemHandler.List)
+
+	api.Post("/inventory-ins", inventoryInHandler.Create)
+	api.Get("/inventory-ins", inventoryInHandler.List)
+	api.Get("/inventory-ins/:id", inventoryInHandler.Get)
+	api.Put("/inventory-ins/:id", inventoryInHandler.Update)
+	api.Delete("/inventory-ins/:id", inventoryInHandler.Delete)
 }
