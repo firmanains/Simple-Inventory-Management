@@ -103,3 +103,83 @@ func (m inventoryInLineModel) toDomain() domain.InventoryInLine {
 		DeletedAt:     m.DeletedAt,
 	}
 }
+
+type stockBatchModel struct {
+	ID             uuid.UUID  `db:"id"`
+	ItemID         uuid.UUID  `db:"item_id"`
+	WarehouseID    uuid.UUID  `db:"warehouse_id"`
+	SourceInLineID uuid.UUID  `db:"source_in_line_id"`
+	InitialQty     int        `db:"initial_qty"`
+	RemainingQty   int        `db:"remaining_qty"`
+	UnitCost       float64    `db:"unit_cost"`
+	ReceivedAt     time.Time  `db:"received_at"`
+	IsActive       bool       `db:"is_active"`
+	CreatedAt      time.Time  `db:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at"`
+	DeletedAt      *time.Time `db:"deleted_at"`
+}
+
+func (m stockBatchModel) toDomain() domain.StockBatch {
+	return domain.StockBatch{
+		ID:             m.ID,
+		ItemID:         m.ItemID,
+		WarehouseID:    m.WarehouseID,
+		SourceInLineID: m.SourceInLineID,
+		InitialQty:     m.InitialQty,
+		RemainingQty:   m.RemainingQty,
+		UnitCost:       m.UnitCost,
+		ReceivedAt:     m.ReceivedAt,
+		IsActive:       m.IsActive,
+		CreatedAt:      m.CreatedAt,
+		UpdatedAt:      m.UpdatedAt,
+		DeletedAt:      m.DeletedAt,
+	}
+}
+
+type stockBalanceModel struct {
+	ID          uuid.UUID  `db:"id"`
+	ItemID      uuid.UUID  `db:"item_id"`
+	WarehouseID uuid.UUID  `db:"warehouse_id"`
+	Qty         int        `db:"qty"`
+	CreatedAt   time.Time  `db:"created_at"`
+	UpdatedAt   time.Time  `db:"updated_at"`
+	DeletedAt   *time.Time `db:"deleted_at"`
+}
+
+func (m stockBalanceModel) toDomain() domain.StockBalance {
+	return domain.StockBalance{
+		ID:          m.ID,
+		ItemID:      m.ItemID,
+		WarehouseID: m.WarehouseID,
+		Qty:         m.Qty,
+		CreatedAt:   m.CreatedAt,
+		UpdatedAt:   m.UpdatedAt,
+		DeletedAt:   m.DeletedAt,
+	}
+}
+
+type stockMovementModel struct {
+	ID            uuid.UUID  `db:"id"`
+	ItemID        uuid.UUID  `db:"item_id"`
+	WarehouseID   uuid.UUID  `db:"warehouse_id"`
+	Type          string     `db:"type"`
+	Quantity      int        `db:"quantity"`
+	ReferenceType string     `db:"reference_type"`
+	ReferenceID   uuid.UUID  `db:"reference_id"`
+	StockBatchID  *uuid.UUID `db:"stock_batch_id"`
+	CreatedAt     time.Time  `db:"created_at"`
+}
+
+func (m stockMovementModel) toDomain() domain.StockMovement {
+	return domain.StockMovement{
+		ID:            m.ID,
+		ItemID:        m.ItemID,
+		WarehouseID:   m.WarehouseID,
+		Type:          domain.StockMovementType(m.Type),
+		Quantity:      m.Quantity,
+		ReferenceType: domain.StockReferenceType(m.ReferenceType),
+		ReferenceID:   m.ReferenceID,
+		StockBatchID:  m.StockBatchID,
+		CreatedAt:     m.CreatedAt,
+	}
+}
