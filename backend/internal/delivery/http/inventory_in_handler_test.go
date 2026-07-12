@@ -176,6 +176,7 @@ func newTestInventoryInAppWithPost(
 	h := NewInventoryInHandler(
 		usecase.NewInventoryInUsecase(repo, &fakeTxManager{}),
 		usecase.NewInventoryInPostUsecase(repo, batchRepo, balanceRepo, movementRepo, &fakeTxManager{}, broadcaster),
+		usecase.NewInventoryInCancelUsecase(repo, batchRepo, balanceRepo, movementRepo, &fakeTxManager{}, broadcaster),
 	)
 	api := app.Group("/api")
 	api.Post("/inventory-ins", h.Create)
@@ -184,6 +185,7 @@ func newTestInventoryInAppWithPost(
 	api.Put("/inventory-ins/:id", h.Update)
 	api.Delete("/inventory-ins/:id", h.Delete)
 	api.Post("/inventory-ins/:id/post", h.Post)
+	api.Post("/inventory-ins/:id/cancel", h.Cancel)
 	return app
 }
 

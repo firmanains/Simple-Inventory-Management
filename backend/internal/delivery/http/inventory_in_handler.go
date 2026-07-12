@@ -16,12 +16,13 @@ import (
 const dateLayout = "2006-01-02"
 
 type InventoryInHandler struct {
-	uc     *usecase.InventoryInUsecase
-	postUC *usecase.InventoryInPostUsecase
+	uc       *usecase.InventoryInUsecase
+	postUC   *usecase.InventoryInPostUsecase
+	cancelUC *usecase.InventoryInCancelUsecase
 }
 
-func NewInventoryInHandler(uc *usecase.InventoryInUsecase, postUC *usecase.InventoryInPostUsecase) *InventoryInHandler {
-	return &InventoryInHandler{uc: uc, postUC: postUC}
+func NewInventoryInHandler(uc *usecase.InventoryInUsecase, postUC *usecase.InventoryInPostUsecase, cancelUC *usecase.InventoryInCancelUsecase) *InventoryInHandler {
+	return &InventoryInHandler{uc: uc, postUC: postUC, cancelUC: cancelUC}
 }
 
 func (h *InventoryInHandler) Create(c *fiber.Ctx) error {
@@ -127,6 +128,19 @@ func (h *InventoryInHandler) Post(c *fiber.Ctx) error {
 		return mapError(c, err)
 	}
 	return c.JSON(toInventoryInResponse(*posted))
+}
+
+func (h *InventoryInHandler) Cancel(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return mapError(c, domain.ErrNotFound)
+	}
+
+	cancelled, err := h.cancelUC.Cancel(c.UserContext(), id)
+	if err != nil {
+		return mapError(c, err)
+	}
+	return c.JSON(toInventoryInResponse(*cancelled))
 }
 
 // buildInventoryInFromRequest validates and converts the request DTO into a

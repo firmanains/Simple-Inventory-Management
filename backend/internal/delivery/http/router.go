@@ -26,6 +26,14 @@ func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
 			postgres.NewTxManager(db),
 			noopBroadcaster{},
 		),
+		usecase.NewInventoryInCancelUsecase(
+			postgres.NewInventoryInRepository(db),
+			postgres.NewStockBatchRepository(db),
+			postgres.NewStockBalanceRepository(db),
+			postgres.NewStockMovementRepository(db),
+			postgres.NewTxManager(db),
+			noopBroadcaster{},
+		),
 	)
 	inventoryOutHandler := NewInventoryOutHandler(
 		usecase.NewInventoryOutUsecase(
@@ -57,6 +65,7 @@ func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
 	api.Put("/inventory-ins/:id", inventoryInHandler.Update)
 	api.Delete("/inventory-ins/:id", inventoryInHandler.Delete)
 	api.Post("/inventory-ins/:id/post", inventoryInHandler.Post)
+	api.Post("/inventory-ins/:id/cancel", inventoryInHandler.Cancel)
 
 	api.Post("/inventory-outs", inventoryOutHandler.Create)
 	api.Get("/inventory-outs", inventoryOutHandler.List)
