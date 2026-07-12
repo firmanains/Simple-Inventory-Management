@@ -127,3 +127,71 @@ type inventoryInListResponse struct {
 	PerPage  int                   `json:"per_page"`
 	LastPage int                   `json:"last_page"`
 }
+
+type inventoryOutLineRequest struct {
+	ItemID   uuid.UUID `json:"item_id"`
+	Quantity int       `json:"quantity"`
+}
+
+// inventoryOutRequest is the body shape for both create and update — PUT
+// replaces the whole document in one shot (PRD.md §7).
+type inventoryOutRequest struct {
+	ReferenceNumber string                    `json:"reference_number"`
+	WarehouseID     uuid.UUID                 `json:"warehouse_id"`
+	DocDate         string                    `json:"doc_date"`
+	Note            *string                   `json:"note"`
+	Lines           []inventoryOutLineRequest `json:"lines"`
+}
+
+type inventoryOutLineResponse struct {
+	ID       uuid.UUID `json:"id"`
+	ItemID   uuid.UUID `json:"item_id"`
+	Quantity int       `json:"quantity"`
+}
+
+type inventoryOutResponse struct {
+	ID              uuid.UUID                  `json:"id"`
+	ReferenceNumber string                     `json:"reference_number"`
+	WarehouseID     uuid.UUID                  `json:"warehouse_id"`
+	DocDate         string                     `json:"doc_date"`
+	Status          string                     `json:"status"`
+	Note            *string                    `json:"note"`
+	PostedAt        *time.Time                 `json:"posted_at,omitempty"`
+	CancelledAt     *time.Time                 `json:"cancelled_at,omitempty"`
+	CreatedAt       time.Time                  `json:"created_at"`
+	UpdatedAt       time.Time                  `json:"updated_at"`
+	Lines           []inventoryOutLineResponse `json:"lines,omitempty"`
+}
+
+func toInventoryOutResponse(out domain.InventoryOut) inventoryOutResponse {
+	lines := make([]inventoryOutLineResponse, len(out.Lines))
+	for i, l := range out.Lines {
+		lines[i] = inventoryOutLineResponse{
+			ID:       l.ID,
+			ItemID:   l.ItemID,
+			Quantity: l.Quantity,
+		}
+	}
+	return inventoryOutResponse{
+		ID:              out.ID,
+		ReferenceNumber: out.ReferenceNumber,
+		WarehouseID:     out.WarehouseID,
+		DocDate:         out.DocDate.Format(dateLayout),
+		Status:          string(out.Status),
+		Note:            out.Note,
+		PostedAt:        out.PostedAt,
+		CancelledAt:     out.CancelledAt,
+		CreatedAt:       out.CreatedAt,
+		UpdatedAt:       out.UpdatedAt,
+		Lines:           lines,
+	}
+}
+
+// inventoryOutListResponse is the PRD.md §7 pagination shape (TC-03).
+type inventoryOutListResponse struct {
+	Data     []inventoryOutResponse `json:"data"`
+	Total    int                    `json:"total"`
+	Page     int                    `json:"page"`
+	PerPage  int                    `json:"per_page"`
+	LastPage int                    `json:"last_page"`
+}
