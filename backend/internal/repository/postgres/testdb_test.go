@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 
 	_ "github.com/lib/pq"
@@ -32,4 +33,11 @@ func newTestDB(t *testing.T) *sqlx.DB {
 	}
 
 	return db
+}
+
+// uniqueSuffix generates a short random string so integration tests can
+// build unique-constraint-safe values (codes, SKUs, reference numbers)
+// without needing per-test transactional rollback.
+func uniqueSuffix() string {
+	return uuid.NewString()[:8]
 }
