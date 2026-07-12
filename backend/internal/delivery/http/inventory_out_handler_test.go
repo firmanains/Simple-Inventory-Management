@@ -83,7 +83,10 @@ func (f *fakeInventoryOutRepo) MarkCancelled(ctx context.Context, id uuid.UUID, 
 	return nil
 }
 
-type fakeStockAllocationRepo struct{}
+type fakeStockAllocationRepo struct {
+	listUnreleasedResult []domain.StockAllocation
+	releaseCalls         []uuid.UUID
+}
 
 func (f *fakeStockAllocationRepo) Create(ctx context.Context, alloc *domain.StockAllocation) error {
 	alloc.ID = uuid.New()
@@ -91,10 +94,11 @@ func (f *fakeStockAllocationRepo) Create(ctx context.Context, alloc *domain.Stoc
 }
 
 func (f *fakeStockAllocationRepo) ListUnreleasedByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockAllocation, error) {
-	return nil, nil
+	return f.listUnreleasedResult, nil
 }
 
 func (f *fakeStockAllocationRepo) Release(ctx context.Context, id uuid.UUID, releasedAt time.Time) error {
+	f.releaseCalls = append(f.releaseCalls, id)
 	return nil
 }
 

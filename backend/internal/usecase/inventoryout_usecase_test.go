@@ -30,7 +30,8 @@ type fakeInventoryOutRepo struct {
 	deleteErr   error
 	deleteCalls int
 
-	markPostedCalls int
+	markPostedCalls    int
+	markCancelledCalls int
 }
 
 func (f *fakeInventoryOutRepo) Create(ctx context.Context, out *domain.InventoryOut) error {
@@ -79,6 +80,7 @@ func (f *fakeInventoryOutRepo) MarkPosted(ctx context.Context, id uuid.UUID, pos
 }
 
 func (f *fakeInventoryOutRepo) MarkCancelled(ctx context.Context, id uuid.UUID, cancelledAt time.Time) error {
+	f.markCancelledCalls++
 	return nil
 }
 

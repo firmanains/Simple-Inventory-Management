@@ -11,9 +11,20 @@ import (
 	"yubiteck/backend/internal/domain"
 )
 
+type releaseCall struct {
+	id         uuid.UUID
+	releasedAt time.Time
+}
+
 type fakeStockAllocationRepo struct {
 	createErr error
 	created   []domain.StockAllocation
+
+	listUnreleasedResult []domain.StockAllocation
+	listUnreleasedErr    error
+	listUnreleasedCalls  [][]uuid.UUID
+
+	releaseCalls []releaseCall
 }
 
 func (f *fakeStockAllocationRepo) Create(ctx context.Context, alloc *domain.StockAllocation) error {
@@ -26,10 +37,15 @@ func (f *fakeStockAllocationRepo) Create(ctx context.Context, alloc *domain.Stoc
 }
 
 func (f *fakeStockAllocationRepo) ListUnreleasedByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockAllocation, error) {
-	return nil, nil
+	f.listUnreleasedCalls = append(f.listUnreleasedCalls, lineIDs)
+	if f.listUnreleasedErr != nil {
+		return nil, f.listUnreleasedErr
+	}
+	return f.listUnreleasedResult, nil
 }
 
 func (f *fakeStockAllocationRepo) Release(ctx context.Context, id uuid.UUID, releasedAt time.Time) error {
+	f.releaseCalls = append(f.releaseCalls, releaseCall{id: id, releasedAt: releasedAt})
 	return nil
 }
 
