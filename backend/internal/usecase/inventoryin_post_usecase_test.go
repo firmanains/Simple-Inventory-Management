@@ -63,9 +63,20 @@ func (f *fakeStockBalanceRepo) GetByWarehouseID(ctx context.Context, warehouseID
 	return nil, nil
 }
 
+type updateRemainingQtyCall struct {
+	id           uuid.UUID
+	remainingQty int
+}
+
 type fakeStockBatchRepo struct {
 	createErr error
 	created   []domain.StockBatch
+
+	lockFIFOResult []domain.StockBatch
+	lockFIFOErr    error
+	lockFIFOCalls  []struct{ itemID, warehouseID uuid.UUID }
+
+	updateRemainingQtyCalls []updateRemainingQtyCall
 }
 
 func (f *fakeStockBatchRepo) Create(ctx context.Context, batch *domain.StockBatch) error {
@@ -79,7 +90,11 @@ func (f *fakeStockBatchRepo) Create(ctx context.Context, batch *domain.StockBatc
 }
 
 func (f *fakeStockBatchRepo) LockFIFOBatches(ctx context.Context, itemID, warehouseID uuid.UUID) ([]domain.StockBatch, error) {
-	return nil, nil
+	f.lockFIFOCalls = append(f.lockFIFOCalls, struct{ itemID, warehouseID uuid.UUID }{itemID, warehouseID})
+	if f.lockFIFOErr != nil {
+		return nil, f.lockFIFOErr
+	}
+	return f.lockFIFOResult, nil
 }
 
 func (f *fakeStockBatchRepo) LockBySourceInLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockBatch, error) {
@@ -91,6 +106,7 @@ func (f *fakeStockBatchRepo) LockByIDs(ctx context.Context, ids []uuid.UUID) ([]
 }
 
 func (f *fakeStockBatchRepo) UpdateRemainingQty(ctx context.Context, id uuid.UUID, remainingQty int) error {
+	f.updateRemainingQtyCalls = append(f.updateRemainingQtyCalls, updateRemainingQtyCall{id: id, remainingQty: remainingQty})
 	return nil
 }
 
