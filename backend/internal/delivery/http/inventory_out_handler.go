@@ -49,7 +49,20 @@ func (h *InventoryOutHandler) Get(c *fiber.Ctx) error {
 	if err != nil {
 		return mapError(c, err)
 	}
-	return c.JSON(toInventoryOutResponse(*out))
+
+	resp := toInventoryOutResponse(*out)
+	if out.Status != domain.DocumentStatusDraft {
+		lineIDs := make([]uuid.UUID, len(out.Lines))
+		for i, l := range out.Lines {
+			lineIDs[i] = l.ID
+		}
+		allocations, err := h.uc.GetLineAllocations(c.UserContext(), lineIDs)
+		if err != nil {
+			return mapError(c, err)
+		}
+		attachAllocations(&resp, allocations)
+	}
+	return c.JSON(resp)
 }
 
 func (h *InventoryOutHandler) List(c *fiber.Ctx) error {

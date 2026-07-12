@@ -45,6 +45,10 @@ func (f *fakeStockBatchRepo) LockByIDs(ctx context.Context, ids []uuid.UUID) ([]
 	return f.lockByIDsResult, nil
 }
 
+func (f *fakeStockBatchRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) ([]domain.StockBatch, error) {
+	return f.lockByIDsResult, nil
+}
+
 func (f *fakeStockBatchRepo) UpdateRemainingQty(ctx context.Context, id uuid.UUID, remainingQty int) error {
 	f.updateRemainingQtyCalls = append(f.updateRemainingQtyCalls, struct {
 		id           uuid.UUID

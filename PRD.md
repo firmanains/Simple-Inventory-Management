@@ -386,6 +386,49 @@ ikut diperbarui dari payload yang sama.
 Status selain `draft` → 422 `INVALID_STATUS_TRANSITION` (Section 3
 keputusan #5).
 
+### `GET /api/inventory-outs/:id` — FIFO allocation detail (keputusan 2026-07-13)
+
+Section 8 mensyaratkan halaman `/inventory/out/[id]` menampilkan alokasi
+FIFO per line (batch mana, qty berapa). Endpoint detail yang sudah ada
+di-EMBED langsung dengan data ini — bukan endpoint terpisah, karena satu
+halaman detail = satu request. Tiap line di response bertambah field
+`allocations`:
+
+```json
+{
+  "id": "...",
+  "item_id": "...",
+  "quantity": 60,
+  "allocations": [
+    {
+      "batch_id": "...",
+      "batch_received_at": "2026-06-01T00:00:00Z",
+      "batch_unit_cost": 10,
+      "quantity": 50,
+      "released_at": null
+    },
+    {
+      "batch_id": "...",
+      "batch_received_at": "2026-06-10T00:00:00Z",
+      "batch_unit_cost": 11,
+      "quantity": 10,
+      "released_at": null
+    }
+  ]
+}
+```
+
+- `batch_received_at` wajib ada di tiap allocation — ini yang membuktikan
+  ke reviewer bahwa batch tertua diambil duluan, langsung dari JSON tanpa
+  cross-reference endpoint lain.
+- Allocations diurutkan `batch_received_at` ASC (oldest-batch-first).
+- Dokumen `draft`: `allocations` = array kosong `[]` (bukan `null`, bukan
+  field yang hilang) — belum ada alokasi sebelum post.
+- Dokumen `cancelled`: allocations tetap tampil dengan `released_at`
+  terisi — bagian dari audit trail, tidak disembunyikan.
+- `released_at` hanya muncul di JSON kalau terisi (`omitempty`); untuk
+  dokumen `posted` yang belum di-cancel, field ini absen.
+
 ### Stock
 ```
 GET    /api/items/:item_id/stock

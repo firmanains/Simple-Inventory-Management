@@ -54,6 +54,34 @@ func (r *StockAllocationRepository) ListUnreleasedByInventoryOutLineIDs(ctx cont
 	return allocations, nil
 }
 
+// ListByInventoryOutLineIDs returns every allocation (released or not) for
+// display on the Out detail page (PRD.md §8) — not filtered like
+// ListUnreleasedByInventoryOutLineIDs, since a cancelled document should
+// still show its historical FIFO split.
+func (r *StockAllocationRepository) ListByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockAllocation, error) {
+	if len(lineIDs) == 0 {
+		return nil, nil
+	}
+	q := dbFromCtx(ctx, r.db)
+
+	const query = `
+		SELECT id, inventory_out_line_id, stock_batch_id, quantity, released_at, created_at, updated_at, deleted_at
+		FROM stock_allocations
+		WHERE inventory_out_line_id = ANY($1::uuid[])
+		ORDER BY created_at ASC`
+
+	var models []stockAllocationModel
+	if err := q.SelectContext(ctx, &models, query, pq.Array(uuidsToStrings(lineIDs))); err != nil {
+		return nil, err
+	}
+
+	allocations := make([]domain.StockAllocation, len(models))
+	for i, m := range models {
+		allocations[i] = m.toDomain()
+	}
+	return allocations, nil
+}
+
 func (r *StockAllocationRepository) Release(ctx context.Context, id uuid.UUID, releasedAt time.Time) error {
 	q := dbFromCtx(ctx, r.db)
 	const query = `UPDATE stock_allocations SET released_at = $2, updated_at = now() WHERE id = $1`

@@ -89,6 +89,26 @@ func (r *StockBatchRepository) LockByIDs(ctx context.Context, ids []uuid.UUID) (
 	return toStockBatches(models), nil
 }
 
+// GetByIDs is a non-locking read used by the Inventory Out detail endpoint
+// to display batch info (received_at, unit_cost) for each allocation.
+func (r *StockBatchRepository) GetByIDs(ctx context.Context, ids []uuid.UUID) ([]domain.StockBatch, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	q := dbFromCtx(ctx, r.db)
+
+	const query = `
+		SELECT id, item_id, warehouse_id, source_in_line_id, initial_qty, remaining_qty, unit_cost, received_at, is_active, created_at, updated_at, deleted_at
+		FROM stock_batches
+		WHERE id = ANY($1::uuid[])`
+
+	var models []stockBatchModel
+	if err := q.SelectContext(ctx, &models, query, pq.Array(uuidsToStrings(ids))); err != nil {
+		return nil, err
+	}
+	return toStockBatches(models), nil
+}
+
 func (r *StockBatchRepository) UpdateRemainingQty(ctx context.Context, id uuid.UUID, remainingQty int) error {
 	q := dbFromCtx(ctx, r.db)
 	const query = `UPDATE stock_batches SET remaining_qty = $2, updated_at = now() WHERE id = $1`

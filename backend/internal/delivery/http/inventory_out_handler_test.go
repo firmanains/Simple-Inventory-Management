@@ -86,6 +86,7 @@ func (f *fakeInventoryOutRepo) MarkCancelled(ctx context.Context, id uuid.UUID, 
 type fakeStockAllocationRepo struct {
 	listUnreleasedResult []domain.StockAllocation
 	releaseCalls         []uuid.UUID
+	listByLineIDsCalls   int
 }
 
 func (f *fakeStockAllocationRepo) Create(ctx context.Context, alloc *domain.StockAllocation) error {
@@ -94,6 +95,11 @@ func (f *fakeStockAllocationRepo) Create(ctx context.Context, alloc *domain.Stoc
 }
 
 func (f *fakeStockAllocationRepo) ListUnreleasedByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockAllocation, error) {
+	return f.listUnreleasedResult, nil
+}
+
+func (f *fakeStockAllocationRepo) ListByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockAllocation, error) {
+	f.listByLineIDsCalls++
 	return f.listUnreleasedResult, nil
 }
 
@@ -116,7 +122,7 @@ func newTestInventoryOutAppWithPost(
 ) *fiber.App {
 	app := fiber.New()
 	h := NewInventoryOutHandler(
-		usecase.NewInventoryOutUsecase(repo, &fakeTxManager{}),
+		usecase.NewInventoryOutUsecase(repo, allocationRepo, batchRepo, &fakeTxManager{}),
 		usecase.NewInventoryOutPostUsecase(repo, batchRepo, balanceRepo, movementRepo, allocationRepo, &fakeTxManager{}, broadcaster),
 		usecase.NewInventoryOutCancelUsecase(repo, batchRepo, balanceRepo, movementRepo, allocationRepo, &fakeTxManager{}, broadcaster),
 	)

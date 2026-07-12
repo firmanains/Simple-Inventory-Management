@@ -24,6 +24,10 @@ type fakeStockAllocationRepo struct {
 	listUnreleasedErr    error
 	listUnreleasedCalls  [][]uuid.UUID
 
+	listByLineIDsResult []domain.StockAllocation
+	listByLineIDsErr    error
+	listByLineIDsCalls  [][]uuid.UUID
+
 	releaseCalls []releaseCall
 }
 
@@ -42,6 +46,14 @@ func (f *fakeStockAllocationRepo) ListUnreleasedByInventoryOutLineIDs(ctx contex
 		return nil, f.listUnreleasedErr
 	}
 	return f.listUnreleasedResult, nil
+}
+
+func (f *fakeStockAllocationRepo) ListByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockAllocation, error) {
+	f.listByLineIDsCalls = append(f.listByLineIDsCalls, lineIDs)
+	if f.listByLineIDsErr != nil {
+		return nil, f.listByLineIDsErr
+	}
+	return f.listByLineIDsResult, nil
 }
 
 func (f *fakeStockAllocationRepo) Release(ctx context.Context, id uuid.UUID, releasedAt time.Time) error {

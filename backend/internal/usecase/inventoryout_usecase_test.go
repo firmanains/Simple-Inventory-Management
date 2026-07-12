@@ -85,7 +85,7 @@ func (f *fakeInventoryOutRepo) MarkCancelled(ctx context.Context, id uuid.UUID, 
 }
 
 func TestInventoryOutUsecase_Create(t *testing.T) {
-	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{}, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{}, nil, nil, &fakeTxManager{})
 
 	out := &domain.InventoryOut{ReferenceNumber: "REF-1", WarehouseID: uuid.New(), DocDate: time.Now()}
 	got, err := uc.Create(context.Background(), out)
@@ -101,7 +101,7 @@ func TestInventoryOutUsecase_Create(t *testing.T) {
 }
 
 func TestInventoryOutUsecase_Create_DuplicateReference(t *testing.T) {
-	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{createErr: domain.ErrDuplicateReference}, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{createErr: domain.ErrDuplicateReference}, nil, nil, &fakeTxManager{})
 
 	_, err := uc.Create(context.Background(), &domain.InventoryOut{})
 	if !errors.Is(err, domain.ErrDuplicateReference) {
@@ -111,7 +111,7 @@ func TestInventoryOutUsecase_Create_DuplicateReference(t *testing.T) {
 
 func TestInventoryOutUsecase_Get(t *testing.T) {
 	want := &domain.InventoryOut{ID: uuid.New(), ReferenceNumber: "REF-1"}
-	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{getByIDResult: want}, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{getByIDResult: want}, nil, nil, &fakeTxManager{})
 
 	got, err := uc.Get(context.Background(), want.ID)
 	if err != nil {
@@ -123,7 +123,7 @@ func TestInventoryOutUsecase_Get(t *testing.T) {
 }
 
 func TestInventoryOutUsecase_Get_NotFound(t *testing.T) {
-	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{getByIDErr: domain.ErrNotFound}, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{getByIDErr: domain.ErrNotFound}, nil, nil, &fakeTxManager{})
 
 	_, err := uc.Get(context.Background(), uuid.New())
 	if !errors.Is(err, domain.ErrNotFound) {
@@ -133,7 +133,7 @@ func TestInventoryOutUsecase_Get_NotFound(t *testing.T) {
 
 func TestInventoryOutUsecase_List(t *testing.T) {
 	want := []domain.InventoryOut{{ID: uuid.New(), ReferenceNumber: "REF-1"}}
-	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{listResult: want, listTotal: 1}, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(&fakeInventoryOutRepo{listResult: want, listTotal: 1}, nil, nil, &fakeTxManager{})
 
 	got, total, err := uc.List(context.Background(), domain.DocumentFilter{Page: 1, PerPage: 20})
 	if err != nil {
@@ -147,7 +147,7 @@ func TestInventoryOutUsecase_List(t *testing.T) {
 func TestInventoryOutUsecase_Update_Success(t *testing.T) {
 	existing := &domain.InventoryOut{ID: uuid.New(), Status: domain.DocumentStatusDraft}
 	repo := &fakeInventoryOutRepo{lockForUpdateResult: existing}
-	uc := NewInventoryOutUsecase(repo, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(repo, nil, nil, &fakeTxManager{})
 
 	newWarehouse := uuid.New()
 	lines := []domain.InventoryOutLine{{ItemID: uuid.New(), Quantity: 5}}
@@ -166,7 +166,7 @@ func TestInventoryOutUsecase_Update_Success(t *testing.T) {
 func TestInventoryOutUsecase_Update_RejectsNonDraft(t *testing.T) {
 	existing := &domain.InventoryOut{ID: uuid.New(), Status: domain.DocumentStatusPosted}
 	repo := &fakeInventoryOutRepo{lockForUpdateResult: existing}
-	uc := NewInventoryOutUsecase(repo, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(repo, nil, nil, &fakeTxManager{})
 
 	_, err := uc.Update(context.Background(), existing.ID, "REF-2", uuid.New(), time.Now(), nil, nil)
 	if !errors.Is(err, domain.ErrInvalidStatusTransition) {
@@ -179,7 +179,7 @@ func TestInventoryOutUsecase_Update_RejectsNonDraft(t *testing.T) {
 
 func TestInventoryOutUsecase_Update_NotFound(t *testing.T) {
 	repo := &fakeInventoryOutRepo{lockForUpdateErr: domain.ErrNotFound}
-	uc := NewInventoryOutUsecase(repo, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(repo, nil, nil, &fakeTxManager{})
 
 	_, err := uc.Update(context.Background(), uuid.New(), "REF-2", uuid.New(), time.Now(), nil, nil)
 	if !errors.Is(err, domain.ErrNotFound) {
@@ -190,7 +190,7 @@ func TestInventoryOutUsecase_Update_NotFound(t *testing.T) {
 func TestInventoryOutUsecase_Delete_Success(t *testing.T) {
 	existing := &domain.InventoryOut{ID: uuid.New(), Status: domain.DocumentStatusDraft}
 	repo := &fakeInventoryOutRepo{lockForUpdateResult: existing}
-	uc := NewInventoryOutUsecase(repo, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(repo, nil, nil, &fakeTxManager{})
 
 	if err := uc.Delete(context.Background(), existing.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
@@ -203,7 +203,7 @@ func TestInventoryOutUsecase_Delete_Success(t *testing.T) {
 func TestInventoryOutUsecase_Delete_RejectsNonDraft(t *testing.T) {
 	existing := &domain.InventoryOut{ID: uuid.New(), Status: domain.DocumentStatusPosted}
 	repo := &fakeInventoryOutRepo{lockForUpdateResult: existing}
-	uc := NewInventoryOutUsecase(repo, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(repo, nil, nil, &fakeTxManager{})
 
 	err := uc.Delete(context.Background(), existing.ID)
 	if !errors.Is(err, domain.ErrInvalidStatusTransition) {
@@ -216,7 +216,7 @@ func TestInventoryOutUsecase_Delete_RejectsNonDraft(t *testing.T) {
 
 func TestInventoryOutUsecase_Delete_NotFound(t *testing.T) {
 	repo := &fakeInventoryOutRepo{lockForUpdateErr: domain.ErrNotFound}
-	uc := NewInventoryOutUsecase(repo, &fakeTxManager{})
+	uc := NewInventoryOutUsecase(repo, nil, nil, &fakeTxManager{})
 
 	err := uc.Delete(context.Background(), uuid.New())
 	if !errors.Is(err, domain.ErrNotFound) {

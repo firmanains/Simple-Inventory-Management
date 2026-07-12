@@ -71,11 +71,19 @@ type StockBatchRepository interface {
 	LockByIDs(ctx context.Context, ids []uuid.UUID) ([]StockBatch, error)
 	UpdateRemainingQty(ctx context.Context, id uuid.UUID, remainingQty int) error
 	Deactivate(ctx context.Context, id uuid.UUID) error
+	// GetByIDs is a non-locking read used by the Inventory Out detail
+	// endpoint to display which batch each allocation came from (PRD.md §8).
+	GetByIDs(ctx context.Context, ids []uuid.UUID) ([]StockBatch, error)
 }
 
 type StockAllocationRepository interface {
 	Create(ctx context.Context, alloc *StockAllocation) error
 	ListUnreleasedByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]StockAllocation, error)
+	// ListByInventoryOutLineIDs returns every allocation (released or not)
+	// for display on the Out detail page (PRD.md §8) — unlike
+	// ListUnreleasedByInventoryOutLineIDs, this is not filtered for cancel
+	// logic, so a cancelled document still shows its historical FIFO split.
+	ListByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]StockAllocation, error)
 	Release(ctx context.Context, id uuid.UUID, releasedAt time.Time) error
 }
 
