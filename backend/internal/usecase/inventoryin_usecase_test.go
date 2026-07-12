@@ -35,6 +35,8 @@ type fakeInventoryInRepo struct {
 
 	deleteErr   error
 	deleteCalls int
+
+	markPostedCalls int
 }
 
 func (f *fakeInventoryInRepo) Create(ctx context.Context, in *domain.InventoryIn) error {
@@ -78,6 +80,7 @@ func (f *fakeInventoryInRepo) LockForUpdate(ctx context.Context, id uuid.UUID) (
 }
 
 func (f *fakeInventoryInRepo) MarkPosted(ctx context.Context, id uuid.UUID, postedAt time.Time) error {
+	f.markPostedCalls++
 	return nil
 }
 
