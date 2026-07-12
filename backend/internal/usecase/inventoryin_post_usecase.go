@@ -45,6 +45,7 @@ func NewInventoryInPostUsecase(
 func (u *InventoryInPostUsecase) Post(ctx context.Context, id uuid.UUID) (*domain.InventoryIn, error) {
 	var result *domain.InventoryIn
 	balanceAfter := map[uuid.UUID]int{}
+	changeQty := map[uuid.UUID]int{}
 
 	err := u.tx.WithTx(ctx, func(ctx context.Context) error {
 		doc, err := u.inRepo.LockForUpdate(ctx, id)
@@ -102,6 +103,7 @@ func (u *InventoryInPostUsecase) Post(ctx context.Context, id uuid.UUID) (*domai
 				return err
 			}
 			balanceAfter[line.ItemID] += line.Quantity
+			changeQty[line.ItemID] += line.Quantity
 		}
 
 		if err := u.inRepo.MarkPosted(ctx, id, time.Now()); err != nil {
@@ -119,10 +121,15 @@ func (u *InventoryInPostUsecase) Post(ctx context.Context, id uuid.UUID) (*domai
 	now := time.Now()
 	for itemID, qty := range balanceAfter {
 		event := domain.StockUpdatedEvent{
-			ItemID:      itemID,
-			WarehouseID: result.WarehouseID,
-			Qty:         qty,
-			OccurredAt:  now,
+			ItemID:          itemID,
+			WarehouseID:     result.WarehouseID,
+			Qty:             qty,
+			ChangeType:      domain.StockMovementTypeIn,
+			ChangeQuantity:  changeQty[itemID],
+			ReferenceType:   domain.StockReferenceTypeInventoryIn,
+			ReferenceID:     result.ID,
+			ReferenceNumber: result.ReferenceNumber,
+			OccurredAt:      now,
 		}
 		if err := u.broadcaster.Broadcast(ctx, event); err != nil {
 			slog.ErrorContext(ctx, "failed to broadcast stock update", "error", err, "item_id", itemID, "warehouse_id", result.WarehouseID)

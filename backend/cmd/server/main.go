@@ -52,7 +52,7 @@ func main() {
 		return c.SendStatus(fiber.StatusOK)
 	})
 
-	httpdelivery.RegisterRoutes(app, conn)
+	hub := httpdelivery.RegisterRoutes(app, conn)
 
 	go func() {
 		if err := app.Listen(":" + cfg.Port); err != nil {
@@ -62,6 +62,8 @@ func main() {
 
 	<-ctx.Done()
 	slog.Info("shutting down")
+
+	hub.Close()
 
 	if err := app.ShutdownWithContext(context.Background()); err != nil {
 		slog.Error("error during shutdown", "error", err)

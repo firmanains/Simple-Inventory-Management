@@ -47,6 +47,7 @@ func NewInventoryInCancelUsecase(
 func (u *InventoryInCancelUsecase) Cancel(ctx context.Context, id uuid.UUID) (*domain.InventoryIn, error) {
 	var result *domain.InventoryIn
 	balanceAfter := map[uuid.UUID]int{}
+	changeQty := map[uuid.UUID]int{}
 
 	err := u.tx.WithTx(ctx, func(ctx context.Context) error {
 		doc, err := u.inRepo.LockForUpdate(ctx, id)
@@ -114,6 +115,7 @@ func (u *InventoryInCancelUsecase) Cancel(ctx context.Context, id uuid.UUID) (*d
 				return err
 			}
 			balanceAfter[b.ItemID] -= b.InitialQty
+			changeQty[b.ItemID] += b.InitialQty
 		}
 
 		if err := u.inRepo.MarkCancelled(ctx, id, time.Now()); err != nil {
@@ -131,10 +133,15 @@ func (u *InventoryInCancelUsecase) Cancel(ctx context.Context, id uuid.UUID) (*d
 	now := time.Now()
 	for itemID, qty := range balanceAfter {
 		event := domain.StockUpdatedEvent{
-			ItemID:      itemID,
-			WarehouseID: result.WarehouseID,
-			Qty:         qty,
-			OccurredAt:  now,
+			ItemID:          itemID,
+			WarehouseID:     result.WarehouseID,
+			Qty:             qty,
+			ChangeType:      domain.StockMovementTypeReversalIn,
+			ChangeQuantity:  changeQty[itemID],
+			ReferenceType:   domain.StockReferenceTypeInventoryIn,
+			ReferenceID:     result.ID,
+			ReferenceNumber: result.ReferenceNumber,
+			OccurredAt:      now,
 		}
 		if err := u.broadcaster.Broadcast(ctx, event); err != nil {
 			slog.ErrorContext(ctx, "failed to broadcast stock update", "error", err, "item_id", itemID, "warehouse_id", result.WarehouseID)

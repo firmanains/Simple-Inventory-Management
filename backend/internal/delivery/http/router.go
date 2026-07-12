@@ -4,13 +4,17 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/jmoiron/sqlx"
 
+	"yubiteck/backend/internal/delivery/ws"
 	"yubiteck/backend/internal/repository/postgres"
 	"yubiteck/backend/internal/usecase"
 )
 
-// RegisterRoutes wires repositories, usecases, and handlers, then attaches
-// all /api routes to app.
-func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
+// RegisterRoutes wires repositories, usecases, and handlers, attaches all
+// /api routes to app, and returns the WS hub so main.go can close it during
+// graceful shutdown.
+func RegisterRoutes(app *fiber.App, db *sqlx.DB) *ws.Hub {
+	hub := ws.NewHub(postgres.NewItemRepository(db), postgres.NewWarehouseRepository(db))
+
 	warehouseHandler := NewWarehouseHandler(usecase.NewWarehouseUsecase(postgres.NewWarehouseRepository(db)))
 	itemHandler := NewItemHandler(usecase.NewItemUsecase(postgres.NewItemRepository(db)))
 	inventoryInHandler := NewInventoryInHandler(
@@ -24,7 +28,7 @@ func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
 			postgres.NewStockBalanceRepository(db),
 			postgres.NewStockMovementRepository(db),
 			postgres.NewTxManager(db),
-			noopBroadcaster{},
+			hub,
 		),
 		usecase.NewInventoryInCancelUsecase(
 			postgres.NewInventoryInRepository(db),
@@ -32,7 +36,7 @@ func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
 			postgres.NewStockBalanceRepository(db),
 			postgres.NewStockMovementRepository(db),
 			postgres.NewTxManager(db),
-			noopBroadcaster{},
+			hub,
 		),
 	)
 	inventoryOutHandler := NewInventoryOutHandler(
@@ -47,7 +51,7 @@ func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
 			postgres.NewStockMovementRepository(db),
 			postgres.NewStockAllocationRepository(db),
 			postgres.NewTxManager(db),
-			noopBroadcaster{},
+			hub,
 		),
 		usecase.NewInventoryOutCancelUsecase(
 			postgres.NewInventoryOutRepository(db),
@@ -56,7 +60,7 @@ func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
 			postgres.NewStockMovementRepository(db),
 			postgres.NewStockAllocationRepository(db),
 			postgres.NewTxManager(db),
-			noopBroadcaster{},
+			hub,
 		),
 	)
 	stockHandler := NewStockHandler(usecase.NewStockQueryUsecase(
@@ -93,4 +97,8 @@ func RegisterRoutes(app *fiber.App, db *sqlx.DB) {
 	api.Get("/items/:item_id/stock", stockHandler.GetItemStock)
 	api.Get("/items/:item_id/stock/movements", stockHandler.GetItemMovements)
 	api.Get("/warehouses/:warehouse_id/stock", stockHandler.GetWarehouseStock)
+
+	ws.RegisterRoute(api, hub)
+
+	return hub
 }
