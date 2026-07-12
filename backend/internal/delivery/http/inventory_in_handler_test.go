@@ -15,6 +15,76 @@ import (
 	"yubiteck/backend/internal/usecase"
 )
 
+type fakeStockBatchRepo struct{}
+
+func (f *fakeStockBatchRepo) Create(ctx context.Context, batch *domain.StockBatch) error {
+	batch.ID = uuid.New()
+	batch.IsActive = true
+	return nil
+}
+
+func (f *fakeStockBatchRepo) LockFIFOBatches(ctx context.Context, itemID, warehouseID uuid.UUID) ([]domain.StockBatch, error) {
+	return nil, nil
+}
+
+func (f *fakeStockBatchRepo) LockBySourceInLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockBatch, error) {
+	return nil, nil
+}
+
+func (f *fakeStockBatchRepo) LockByIDs(ctx context.Context, ids []uuid.UUID) ([]domain.StockBatch, error) {
+	return nil, nil
+}
+
+func (f *fakeStockBatchRepo) UpdateRemainingQty(ctx context.Context, id uuid.UUID, remainingQty int) error {
+	return nil
+}
+
+func (f *fakeStockBatchRepo) Deactivate(ctx context.Context, id uuid.UUID) error {
+	return nil
+}
+
+type fakeStockBalanceRepo struct{}
+
+func (f *fakeStockBalanceRepo) EnsureExists(ctx context.Context, itemID, warehouseID uuid.UUID) error {
+	return nil
+}
+
+func (f *fakeStockBalanceRepo) LockForUpdate(ctx context.Context, itemID, warehouseID uuid.UUID) (*domain.StockBalance, error) {
+	return &domain.StockBalance{ItemID: itemID, WarehouseID: warehouseID, Qty: 0}, nil
+}
+
+func (f *fakeStockBalanceRepo) AdjustQty(ctx context.Context, itemID, warehouseID uuid.UUID, delta int) error {
+	return nil
+}
+
+func (f *fakeStockBalanceRepo) GetByItemID(ctx context.Context, itemID uuid.UUID) ([]domain.StockBalance, error) {
+	return nil, nil
+}
+
+func (f *fakeStockBalanceRepo) GetByWarehouseID(ctx context.Context, warehouseID uuid.UUID) ([]domain.StockBalance, error) {
+	return nil, nil
+}
+
+type fakeStockMovementRepo struct{}
+
+func (f *fakeStockMovementRepo) Create(ctx context.Context, m *domain.StockMovement) error {
+	m.ID = uuid.New()
+	return nil
+}
+
+func (f *fakeStockMovementRepo) ListByItemWarehouse(ctx context.Context, itemID, warehouseID uuid.UUID, page, perPage int) ([]domain.StockMovement, int, error) {
+	return nil, 0, nil
+}
+
+type fakeBroadcaster struct {
+	events []domain.StockUpdatedEvent
+}
+
+func (f *fakeBroadcaster) Broadcast(ctx context.Context, event domain.StockUpdatedEvent) error {
+	f.events = append(f.events, event)
+	return nil
+}
+
 type fakeTxManager struct{}
 
 func (f *fakeTxManager) WithTx(ctx context.Context, fn func(ctx context.Context) error) error {
@@ -90,14 +160,28 @@ func (f *fakeInventoryInRepo) MarkCancelled(ctx context.Context, id uuid.UUID, c
 }
 
 func newTestInventoryInApp(repo domain.InventoryInRepository) *fiber.App {
+	return newTestInventoryInAppWithPost(repo, &fakeStockBatchRepo{}, &fakeStockBalanceRepo{}, &fakeStockMovementRepo{}, &fakeBroadcaster{})
+}
+
+func newTestInventoryInAppWithPost(
+	repo domain.InventoryInRepository,
+	batchRepo domain.StockBatchRepository,
+	balanceRepo domain.StockBalanceRepository,
+	movementRepo domain.StockMovementRepository,
+	broadcaster domain.Broadcaster,
+) *fiber.App {
 	app := fiber.New()
-	h := NewInventoryInHandler(usecase.NewInventoryInUsecase(repo, &fakeTxManager{}))
+	h := NewInventoryInHandler(
+		usecase.NewInventoryInUsecase(repo, &fakeTxManager{}),
+		usecase.NewInventoryInPostUsecase(repo, batchRepo, balanceRepo, movementRepo, &fakeTxManager{}, broadcaster),
+	)
 	api := app.Group("/api")
 	api.Post("/inventory-ins", h.Create)
 	api.Get("/inventory-ins", h.List)
 	api.Get("/inventory-ins/:id", h.Get)
 	api.Put("/inventory-ins/:id", h.Update)
 	api.Delete("/inventory-ins/:id", h.Delete)
+	api.Post("/inventory-ins/:id/post", h.Post)
 	return app
 }
 
