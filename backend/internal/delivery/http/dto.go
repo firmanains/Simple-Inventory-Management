@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"yubiteck/backend/internal/domain"
+	"yubiteck/backend/internal/usecase"
 )
 
 type createWarehouseRequest struct {
@@ -66,11 +67,11 @@ type inventoryInLineRequest struct {
 // inventoryInRequest is the body shape for both create and update — PUT
 // replaces the whole document in one shot (PRD.md §7).
 type inventoryInRequest struct {
-	ReferenceNumber string                    `json:"reference_number"`
-	WarehouseID     uuid.UUID                 `json:"warehouse_id"`
-	DocDate         string                    `json:"doc_date"`
-	Note            *string                   `json:"note"`
-	Lines           []inventoryInLineRequest  `json:"lines"`
+	ReferenceNumber string                   `json:"reference_number"`
+	WarehouseID     uuid.UUID                `json:"warehouse_id"`
+	DocDate         string                   `json:"doc_date"`
+	Note            *string                  `json:"note"`
+	Lines           []inventoryInLineRequest `json:"lines"`
 }
 
 type inventoryInLineResponse struct {
@@ -194,4 +195,83 @@ type inventoryOutListResponse struct {
 	Page     int                    `json:"page"`
 	PerPage  int                    `json:"per_page"`
 	LastPage int                    `json:"last_page"`
+}
+
+// itemStockBalanceResponse is one row of the `balances` breakdown in
+// itemStockResponse (PRD.md §7).
+type itemStockBalanceResponse struct {
+	Warehouse warehouseResponse `json:"warehouse"`
+	Qty       int               `json:"qty"`
+}
+
+// itemStockResponse is the response for GET /api/items/:item_id/stock.
+type itemStockResponse struct {
+	Item     itemResponse               `json:"item"`
+	TotalQty int                        `json:"total_qty"`
+	Balances []itemStockBalanceResponse `json:"balances"`
+}
+
+func toItemStockResponse(s usecase.ItemStock) itemStockResponse {
+	balances := make([]itemStockBalanceResponse, len(s.Balances))
+	for i, b := range s.Balances {
+		balances[i] = itemStockBalanceResponse{Warehouse: toWarehouseResponse(b.Warehouse), Qty: b.Qty}
+	}
+	return itemStockResponse{
+		Item:     toItemResponse(s.Item),
+		TotalQty: s.TotalQty,
+		Balances: balances,
+	}
+}
+
+// warehouseStockRowResponse is one row of GET /api/warehouses/:warehouse_id/stock.
+type warehouseStockRowResponse struct {
+	Item itemResponse `json:"item"`
+	Qty  int          `json:"qty"`
+}
+
+func toWarehouseStockRowResponse(r usecase.WarehouseStockRow) warehouseStockRowResponse {
+	return warehouseStockRowResponse{Item: toItemResponse(r.Item), Qty: r.Qty}
+}
+
+// warehouseStockListResponse is the PRD.md §7 pagination shape for
+// GET /api/warehouses/:warehouse_id/stock.
+type warehouseStockListResponse struct {
+	Data     []warehouseStockRowResponse `json:"data"`
+	Total    int                         `json:"total"`
+	Page     int                         `json:"page"`
+	PerPage  int                         `json:"per_page"`
+	LastPage int                         `json:"last_page"`
+}
+
+// stockMovementResponse is one row of GET /api/items/:item_id/stock/movements.
+type stockMovementResponse struct {
+	ID            uuid.UUID  `json:"id"`
+	Type          string     `json:"type"`
+	Quantity      int        `json:"quantity"`
+	ReferenceType string     `json:"reference_type"`
+	ReferenceID   uuid.UUID  `json:"reference_id"`
+	StockBatchID  *uuid.UUID `json:"stock_batch_id"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+func toStockMovementResponse(m domain.StockMovement) stockMovementResponse {
+	return stockMovementResponse{
+		ID:            m.ID,
+		Type:          string(m.Type),
+		Quantity:      m.Quantity,
+		ReferenceType: string(m.ReferenceType),
+		ReferenceID:   m.ReferenceID,
+		StockBatchID:  m.StockBatchID,
+		CreatedAt:     m.CreatedAt,
+	}
+}
+
+// stockMovementListResponse is the PRD.md §7 pagination shape for
+// GET /api/items/:item_id/stock/movements.
+type stockMovementListResponse struct {
+	Data     []stockMovementResponse `json:"data"`
+	Total    int                     `json:"total"`
+	Page     int                     `json:"page"`
+	PerPage  int                     `json:"per_page"`
+	LastPage int                     `json:"last_page"`
 }

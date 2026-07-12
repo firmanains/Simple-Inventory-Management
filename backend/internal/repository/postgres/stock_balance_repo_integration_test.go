@@ -103,11 +103,11 @@ func TestStockBalanceRepository_GetByItemIDAndGetByWarehouseID(t *testing.T) {
 		t.Fatalf("expected 2 balances for itemX across warehouses, got %d", len(byItem))
 	}
 
-	byWarehouse, err := repo.GetByWarehouseID(ctx, whA.ID)
+	byWarehouse, total, err := repo.GetByWarehouseID(ctx, whA.ID, 1, 20)
 	if err != nil {
 		t.Fatalf("GetByWarehouseID: %v", err)
 	}
-	if len(byWarehouse) != 2 {
-		t.Fatalf("expected 2 balances for warehouse A across items, got %d", len(byWarehouse))
+	if len(byWarehouse) != 2 || total != 2 {
+		t.Fatalf("expected 2 balances for warehouse A across items, got %d (total %d)", len(byWarehouse), total)
 	}
 }

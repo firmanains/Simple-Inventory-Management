@@ -22,6 +22,13 @@ type fakeStockBalanceRepo struct {
 	ensureExistsErr  error
 	lockForUpdateErr error
 	adjustQtyErr     error
+
+	getByItemIDResult []domain.StockBalance
+	getByItemIDErr    error
+
+	getByWarehouseIDResult []domain.StockBalance
+	getByWarehouseIDTotal  int
+	getByWarehouseIDErr    error
 }
 
 func newFakeStockBalanceRepo() *fakeStockBalanceRepo {
@@ -56,11 +63,17 @@ func (f *fakeStockBalanceRepo) AdjustQty(ctx context.Context, itemID, warehouseI
 }
 
 func (f *fakeStockBalanceRepo) GetByItemID(ctx context.Context, itemID uuid.UUID) ([]domain.StockBalance, error) {
-	return nil, nil
+	if f.getByItemIDErr != nil {
+		return nil, f.getByItemIDErr
+	}
+	return f.getByItemIDResult, nil
 }
 
-func (f *fakeStockBalanceRepo) GetByWarehouseID(ctx context.Context, warehouseID uuid.UUID) ([]domain.StockBalance, error) {
-	return nil, nil
+func (f *fakeStockBalanceRepo) GetByWarehouseID(ctx context.Context, warehouseID uuid.UUID, page, perPage int) ([]domain.StockBalance, int, error) {
+	if f.getByWarehouseIDErr != nil {
+		return nil, 0, f.getByWarehouseIDErr
+	}
+	return f.getByWarehouseIDResult, f.getByWarehouseIDTotal, nil
 }
 
 type updateRemainingQtyCall struct {
@@ -135,6 +148,10 @@ func (f *fakeStockBatchRepo) Deactivate(ctx context.Context, id uuid.UUID) error
 type fakeStockMovementRepo struct {
 	createErr error
 	created   []domain.StockMovement
+
+	listByItemIDResult []domain.StockMovement
+	listByItemIDTotal  int
+	listByItemIDErr    error
 }
 
 func (f *fakeStockMovementRepo) Create(ctx context.Context, m *domain.StockMovement) error {
@@ -148,6 +165,13 @@ func (f *fakeStockMovementRepo) Create(ctx context.Context, m *domain.StockMovem
 
 func (f *fakeStockMovementRepo) ListByItemWarehouse(ctx context.Context, itemID, warehouseID uuid.UUID, page, perPage int) ([]domain.StockMovement, int, error) {
 	return nil, 0, nil
+}
+
+func (f *fakeStockMovementRepo) ListByItemID(ctx context.Context, itemID uuid.UUID, page, perPage int) ([]domain.StockMovement, int, error) {
+	if f.listByItemIDErr != nil {
+		return nil, 0, f.listByItemIDErr
+	}
+	return f.listByItemIDResult, f.listByItemIDTotal, nil
 }
 
 type fakeBroadcaster struct {

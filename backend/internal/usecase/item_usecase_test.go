@@ -14,6 +14,9 @@ type fakeItemRepo struct {
 	createErr  error
 	listErr    error
 	listResult []domain.Item
+
+	itemsByID  map[uuid.UUID]domain.Item
+	getByIDErr error
 }
 
 func (f *fakeItemRepo) Create(ctx context.Context, i *domain.Item) error {
@@ -29,6 +32,16 @@ func (f *fakeItemRepo) List(ctx context.Context) ([]domain.Item, error) {
 		return nil, f.listErr
 	}
 	return f.listResult, nil
+}
+
+func (f *fakeItemRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.Item, error) {
+	if f.getByIDErr != nil {
+		return nil, f.getByIDErr
+	}
+	if item, ok := f.itemsByID[id]; ok {
+		return &item, nil
+	}
+	return nil, domain.ErrNotFound
 }
 
 func TestItemUsecase_Create(t *testing.T) {

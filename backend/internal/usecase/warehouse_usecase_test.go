@@ -14,6 +14,9 @@ type fakeWarehouseRepo struct {
 	createErr  error
 	listErr    error
 	listResult []domain.Warehouse
+
+	warehousesByID map[uuid.UUID]domain.Warehouse
+	getByIDErr     error
 }
 
 func (f *fakeWarehouseRepo) Create(ctx context.Context, w *domain.Warehouse) error {
@@ -29,6 +32,16 @@ func (f *fakeWarehouseRepo) List(ctx context.Context) ([]domain.Warehouse, error
 		return nil, f.listErr
 	}
 	return f.listResult, nil
+}
+
+func (f *fakeWarehouseRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.Warehouse, error) {
+	if f.getByIDErr != nil {
+		return nil, f.getByIDErr
+	}
+	if w, ok := f.warehousesByID[id]; ok {
+		return &w, nil
+	}
+	return nil, domain.ErrNotFound
 }
 
 func TestWarehouseUsecase_Create(t *testing.T) {

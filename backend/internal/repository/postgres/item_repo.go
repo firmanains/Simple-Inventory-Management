@@ -2,7 +2,9 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 
 	"yubiteck/backend/internal/domain"
@@ -46,4 +48,21 @@ func (r *ItemRepository) List(ctx context.Context) ([]domain.Item, error) {
 		items[i] = m.toDomain()
 	}
 	return items, nil
+}
+
+func (r *ItemRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Item, error) {
+	const query = `
+		SELECT id, sku, name, unit, created_at, updated_at, deleted_at
+		FROM items
+		WHERE id = $1 AND deleted_at IS NULL`
+
+	var m itemModel
+	if err := r.db.GetContext(ctx, &m, query, id); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	i := m.toDomain()
+	return &i, nil
 }

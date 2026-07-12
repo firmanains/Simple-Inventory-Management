@@ -76,8 +76,8 @@ func (f *fakeStockBalanceRepo) GetByItemID(ctx context.Context, itemID uuid.UUID
 	return nil, nil
 }
 
-func (f *fakeStockBalanceRepo) GetByWarehouseID(ctx context.Context, warehouseID uuid.UUID) ([]domain.StockBalance, error) {
-	return nil, nil
+func (f *fakeStockBalanceRepo) GetByWarehouseID(ctx context.Context, warehouseID uuid.UUID, page, perPage int) ([]domain.StockBalance, int, error) {
+	return nil, 0, nil
 }
 
 type fakeStockMovementRepo struct{}
@@ -88,6 +88,10 @@ func (f *fakeStockMovementRepo) Create(ctx context.Context, m *domain.StockMovem
 }
 
 func (f *fakeStockMovementRepo) ListByItemWarehouse(ctx context.Context, itemID, warehouseID uuid.UUID, page, perPage int) ([]domain.StockMovement, int, error) {
+	return nil, 0, nil
+}
+
+func (f *fakeStockMovementRepo) ListByItemID(ctx context.Context, itemID uuid.UUID, page, perPage int) ([]domain.StockMovement, int, error) {
 	return nil, 0, nil
 }
 

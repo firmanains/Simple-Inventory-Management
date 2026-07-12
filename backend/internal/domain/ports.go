@@ -21,11 +21,13 @@ type DocumentFilter struct {
 type WarehouseRepository interface {
 	Create(ctx context.Context, w *Warehouse) error
 	List(ctx context.Context) ([]Warehouse, error)
+	GetByID(ctx context.Context, id uuid.UUID) (*Warehouse, error)
 }
 
 type ItemRepository interface {
 	Create(ctx context.Context, i *Item) error
 	List(ctx context.Context) ([]Item, error)
+	GetByID(ctx context.Context, id uuid.UUID) (*Item, error)
 }
 
 type InventoryInRepository interface {
@@ -82,6 +84,7 @@ type StockMovementRepository interface {
 	// there is deliberately no Update or Delete (PRD.md §4.10).
 	Create(ctx context.Context, movement *StockMovement) error
 	ListByItemWarehouse(ctx context.Context, itemID, warehouseID uuid.UUID, page, perPage int) ([]StockMovement, int, error)
+	ListByItemID(ctx context.Context, itemID uuid.UUID, page, perPage int) ([]StockMovement, int, error)
 }
 
 type StockBalanceRepository interface {
@@ -93,7 +96,7 @@ type StockBalanceRepository interface {
 	// AdjustQty applies delta (positive or negative) to qty.
 	AdjustQty(ctx context.Context, itemID, warehouseID uuid.UUID, delta int) error
 	GetByItemID(ctx context.Context, itemID uuid.UUID) ([]StockBalance, error)
-	GetByWarehouseID(ctx context.Context, warehouseID uuid.UUID) ([]StockBalance, error)
+	GetByWarehouseID(ctx context.Context, warehouseID uuid.UUID, page, perPage int) ([]StockBalance, int, error)
 }
 
 // TxManager runs fn within a single database transaction. Repository calls

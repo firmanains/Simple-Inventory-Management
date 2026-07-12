@@ -60,3 +60,31 @@ func (r *StockMovementRepository) ListByItemWarehouse(ctx context.Context, itemI
 	}
 	return movements, total, nil
 }
+
+func (r *StockMovementRepository) ListByItemID(ctx context.Context, itemID uuid.UUID, page, perPage int) ([]domain.StockMovement, int, error) {
+	q := dbFromCtx(ctx, r.db)
+
+	var total int
+	const countQuery = `SELECT COUNT(*) FROM stock_movements WHERE item_id = $1`
+	if err := q.QueryRowxContext(ctx, countQuery, itemID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	const query = `
+		SELECT id, item_id, warehouse_id, type, quantity, reference_type, reference_id, stock_batch_id, created_at
+		FROM stock_movements
+		WHERE item_id = $1
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3`
+
+	var models []stockMovementModel
+	if err := q.SelectContext(ctx, &models, query, itemID, perPage, (page-1)*perPage); err != nil {
+		return nil, 0, err
+	}
+
+	movements := make([]domain.StockMovement, len(models))
+	for i, m := range models {
+		movements[i] = m.toDomain()
+	}
+	return movements, total, nil
+}

@@ -75,19 +75,27 @@ func (r *StockBalanceRepository) GetByItemID(ctx context.Context, itemID uuid.UU
 	return toStockBalances(models), nil
 }
 
-func (r *StockBalanceRepository) GetByWarehouseID(ctx context.Context, warehouseID uuid.UUID) ([]domain.StockBalance, error) {
+func (r *StockBalanceRepository) GetByWarehouseID(ctx context.Context, warehouseID uuid.UUID, page, perPage int) ([]domain.StockBalance, int, error) {
 	q := dbFromCtx(ctx, r.db)
+
+	var total int
+	const countQuery = `SELECT COUNT(*) FROM stock_balances WHERE warehouse_id = $1 AND deleted_at IS NULL`
+	if err := q.QueryRowxContext(ctx, countQuery, warehouseID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
 	const query = `
 		SELECT id, item_id, warehouse_id, qty, created_at, updated_at, deleted_at
 		FROM stock_balances
 		WHERE warehouse_id = $1 AND deleted_at IS NULL
-		ORDER BY item_id`
+		ORDER BY item_id
+		LIMIT $2 OFFSET $3`
 
 	var models []stockBalanceModel
-	if err := q.SelectContext(ctx, &models, query, warehouseID); err != nil {
-		return nil, err
+	if err := q.SelectContext(ctx, &models, query, warehouseID, perPage, (page-1)*perPage); err != nil {
+		return nil, 0, err
 	}
-	return toStockBalances(models), nil
+	return toStockBalances(models), total, nil
 }
 
 func toStockBalances(models []stockBalanceModel) []domain.StockBalance {

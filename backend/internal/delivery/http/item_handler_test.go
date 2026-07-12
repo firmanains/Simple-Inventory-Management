@@ -30,6 +30,10 @@ func (f *fakeItemRepo) List(ctx context.Context) ([]domain.Item, error) {
 	return []domain.Item{{ID: uuid.New(), SKU: "SKU-1", Name: "Widget", Unit: "pcs"}}, nil
 }
 
+func (f *fakeItemRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.Item, error) {
+	return nil, domain.ErrNotFound
+}
+
 func newTestItemApp(repo domain.ItemRepository) *fiber.App {
 	app := fiber.New()
 	h := NewItemHandler(usecase.NewItemUsecase(repo))
