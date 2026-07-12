@@ -147,3 +147,16 @@ CREATE TABLE stock_movements (
 
 CREATE INDEX idx_stock_movements_item_warehouse ON stock_movements(item_id, warehouse_id, created_at);
 CREATE INDEX idx_stock_movements_reference ON stock_movements(reference_type, reference_id);
+
+-- Defense-in-depth: stock_movements is an append-only ledger. Cancellation
+-- always inserts a reversal row, never mutates history, so UPDATE/DELETE
+-- must fail even if application discipline is bypassed (raw SQL, other clients).
+CREATE FUNCTION prevent_stock_movements_mutation() RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'stock_movements is append-only: % not allowed', TG_OP;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_stock_movements_append_only
+    BEFORE UPDATE OR DELETE ON stock_movements
+    FOR EACH ROW EXECUTE FUNCTION prevent_stock_movements_mutation();

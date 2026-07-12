@@ -1,4 +1,5 @@
 DROP TABLE IF EXISTS stock_movements;
+DROP FUNCTION IF EXISTS prevent_stock_movements_mutation();
 DROP TABLE IF EXISTS stock_balances;
 DROP TABLE IF EXISTS stock_allocations;
 DROP TABLE IF EXISTS stock_batches;
