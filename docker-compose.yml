@@ -28,17 +28,29 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   frontend:
     build:
       context: ./frontend
     environment:
+      # Browser-facing (client bundle): the user's machine reaches the
+      # backend via its published port.
       NUXT_PUBLIC_API_BASE: http://localhost:8080
-      NUXT_PUBLIC_WS_URL: ws://localhost:8080/ws
+      NUXT_PUBLIC_WS_URL: ws://localhost:8080
+      # SSR/nitro-only: inside the frontend container, "localhost" would
+      # mean the frontend container itself — must use the Docker service
+      # name to reach the backend container (dual base URL, PRD.md §8).
+      NUXT_API_BASE_SERVER: http://backend:8080
     ports:
       - "3000:3000"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   db_data:
