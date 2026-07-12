@@ -29,7 +29,11 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      # 127.0.0.1, not localhost: this minimal Alpine image's resolver
+      # doesn't reliably resolve "localhost" to the IPv4 loopback Fiber
+      # actually listens on, causing "connection refused" even though the
+      # server is up.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 5s
       timeout: 5s
       retries: 10
