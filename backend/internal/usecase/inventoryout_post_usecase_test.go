@@ -61,7 +61,8 @@ func TestInventoryOutPostUsecase_Post_FIFOAcrossTwoBatches(t *testing.T) {
 		lockForUpdateResult: &domain.InventoryOut{ID: docID, WarehouseID: warehouseID, Status: domain.DocumentStatusDraft},
 		getByIDResult: &domain.InventoryOut{
 			ID: docID, WarehouseID: warehouseID, DocDate: time.Now(), Status: domain.DocumentStatusDraft,
-			Lines: []domain.InventoryOutLine{{ID: lineID, ItemID: itemID, Quantity: 60}},
+			ReferenceNumber: "OUT-001",
+			Lines:           []domain.InventoryOutLine{{ID: lineID, ItemID: itemID, Quantity: 60}},
 		},
 	}
 	batchRepo := &fakeStockBatchRepo{lockFIFOResult: []domain.StockBatch{batchA, batchB}}
@@ -120,6 +121,13 @@ func TestInventoryOutPostUsecase_Post_FIFOAcrossTwoBatches(t *testing.T) {
 
 	if len(broadcaster.events) != 1 || broadcaster.events[0].Qty != 20 {
 		t.Fatalf("expected 1 broadcast event with qty 20, got %+v", broadcaster.events)
+	}
+	event := broadcaster.events[0]
+	if event.ChangeType != domain.StockMovementTypeOut || event.ChangeQuantity != 60 {
+		t.Fatalf("unexpected broadcast change: %+v", event)
+	}
+	if event.ReferenceType != domain.StockReferenceTypeInventoryOut || event.ReferenceID != docID || event.ReferenceNumber != "OUT-001" {
+		t.Fatalf("unexpected broadcast reference: %+v", event)
 	}
 }
 

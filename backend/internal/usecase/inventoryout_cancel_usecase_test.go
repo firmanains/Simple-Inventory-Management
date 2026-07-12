@@ -24,7 +24,8 @@ func TestInventoryOutCancelUsecase_Cancel_ReleasesToOriginBatch(t *testing.T) {
 		lockForUpdateResult: &domain.InventoryOut{ID: docID, WarehouseID: warehouseID, Status: domain.DocumentStatusPosted},
 		getByIDResult: &domain.InventoryOut{
 			ID: docID, WarehouseID: warehouseID, Status: domain.DocumentStatusPosted,
-			Lines: []domain.InventoryOutLine{{ID: lineID, ItemID: itemID, Quantity: 60}},
+			ReferenceNumber: "OUT-001",
+			Lines:           []domain.InventoryOutLine{{ID: lineID, ItemID: itemID, Quantity: 60}},
 		},
 	}
 	batchRepo := &fakeStockBatchRepo{lockByIDsResult: []domain.StockBatch{batchA, batchB}}
@@ -87,6 +88,13 @@ func TestInventoryOutCancelUsecase_Cancel_ReleasesToOriginBatch(t *testing.T) {
 
 	if len(broadcaster.events) != 1 || broadcaster.events[0].Qty != 80 {
 		t.Fatalf("unexpected broadcast events: %+v", broadcaster.events)
+	}
+	event := broadcaster.events[0]
+	if event.ChangeType != domain.StockMovementTypeReversalOut || event.ChangeQuantity != 60 {
+		t.Fatalf("unexpected broadcast change: %+v", event)
+	}
+	if event.ReferenceType != domain.StockReferenceTypeInventoryOut || event.ReferenceID != docID || event.ReferenceNumber != "OUT-001" {
+		t.Fatalf("unexpected broadcast reference: %+v", event)
 	}
 }
 
