@@ -12,11 +12,12 @@ import (
 )
 
 type InventoryOutHandler struct {
-	uc *usecase.InventoryOutUsecase
+	uc     *usecase.InventoryOutUsecase
+	postUC *usecase.InventoryOutPostUsecase
 }
 
-func NewInventoryOutHandler(uc *usecase.InventoryOutUsecase) *InventoryOutHandler {
-	return &InventoryOutHandler{uc: uc}
+func NewInventoryOutHandler(uc *usecase.InventoryOutUsecase, postUC *usecase.InventoryOutPostUsecase) *InventoryOutHandler {
+	return &InventoryOutHandler{uc: uc, postUC: postUC}
 }
 
 func (h *InventoryOutHandler) Create(c *fiber.Ctx) error {
@@ -109,6 +110,19 @@ func (h *InventoryOutHandler) Delete(c *fiber.Ctx) error {
 		return mapError(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (h *InventoryOutHandler) Post(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return mapError(c, domain.ErrNotFound)
+	}
+
+	posted, err := h.postUC.Post(c.UserContext(), id)
+	if err != nil {
+		return mapError(c, err)
+	}
+	return c.JSON(toInventoryOutResponse(*posted))
 }
 
 // buildInventoryOutFromRequest validates and converts the request DTO into a

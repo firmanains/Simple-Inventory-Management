@@ -15,7 +15,9 @@ import (
 	"yubiteck/backend/internal/usecase"
 )
 
-type fakeStockBatchRepo struct{}
+type fakeStockBatchRepo struct {
+	lockFIFOResult []domain.StockBatch
+}
 
 func (f *fakeStockBatchRepo) Create(ctx context.Context, batch *domain.StockBatch) error {
 	batch.ID = uuid.New()
@@ -24,7 +26,7 @@ func (f *fakeStockBatchRepo) Create(ctx context.Context, batch *domain.StockBatc
 }
 
 func (f *fakeStockBatchRepo) LockFIFOBatches(ctx context.Context, itemID, warehouseID uuid.UUID) ([]domain.StockBatch, error) {
-	return nil, nil
+	return f.lockFIFOResult, nil
 }
 
 func (f *fakeStockBatchRepo) LockBySourceInLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockBatch, error) {

@@ -83,15 +83,45 @@ func (f *fakeInventoryOutRepo) MarkCancelled(ctx context.Context, id uuid.UUID, 
 	return nil
 }
 
+type fakeStockAllocationRepo struct{}
+
+func (f *fakeStockAllocationRepo) Create(ctx context.Context, alloc *domain.StockAllocation) error {
+	alloc.ID = uuid.New()
+	return nil
+}
+
+func (f *fakeStockAllocationRepo) ListUnreleasedByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockAllocation, error) {
+	return nil, nil
+}
+
+func (f *fakeStockAllocationRepo) Release(ctx context.Context, id uuid.UUID, releasedAt time.Time) error {
+	return nil
+}
+
 func newTestInventoryOutApp(repo domain.InventoryOutRepository) *fiber.App {
+	return newTestInventoryOutAppWithPost(repo, &fakeStockBatchRepo{}, &fakeStockBalanceRepo{}, &fakeStockMovementRepo{}, &fakeStockAllocationRepo{}, &fakeBroadcaster{})
+}
+
+func newTestInventoryOutAppWithPost(
+	repo domain.InventoryOutRepository,
+	batchRepo domain.StockBatchRepository,
+	balanceRepo domain.StockBalanceRepository,
+	movementRepo domain.StockMovementRepository,
+	allocationRepo domain.StockAllocationRepository,
+	broadcaster domain.Broadcaster,
+) *fiber.App {
 	app := fiber.New()
-	h := NewInventoryOutHandler(usecase.NewInventoryOutUsecase(repo, &fakeTxManager{}))
+	h := NewInventoryOutHandler(
+		usecase.NewInventoryOutUsecase(repo, &fakeTxManager{}),
+		usecase.NewInventoryOutPostUsecase(repo, batchRepo, balanceRepo, movementRepo, allocationRepo, &fakeTxManager{}, broadcaster),
+	)
 	api := app.Group("/api")
 	api.Post("/inventory-outs", h.Create)
 	api.Get("/inventory-outs", h.List)
 	api.Get("/inventory-outs/:id", h.Get)
 	api.Put("/inventory-outs/:id", h.Update)
 	api.Delete("/inventory-outs/:id", h.Delete)
+	api.Post("/inventory-outs/:id/post", h.Post)
 	return app
 }
 
