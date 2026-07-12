@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/cors"
 
 	httpdelivery "yubiteck/backend/internal/delivery/http"
 	"yubiteck/backend/internal/infrastructure/config"
@@ -48,6 +49,11 @@ func main() {
 
 	app := fiber.New()
 
+	// Browser fetches (not SSR — those go container-to-container) hit this
+	// from a different origin, so every mutating verb needs an explicit
+	// preflight response (PRD.md §8 dual base URL gotcha #2).
+	app.Use(newCORSMiddleware(cfg.CORSOrigin))
+
 	app.Get("/healthz", func(c *fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusOK)
 	})
@@ -68,4 +74,12 @@ func main() {
 	if err := app.ShutdownWithContext(context.Background()); err != nil {
 		slog.Error("error during shutdown", "error", err)
 	}
+}
+
+func newCORSMiddleware(origin string) fiber.Handler {
+	return cors.New(cors.Config{
+		AllowOrigins: origin,
+		AllowMethods: "GET,POST,PUT,DELETE,OPTIONS",
+		AllowHeaders: "Content-Type",
+	})
 }
