@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -86,6 +87,7 @@ func (f *fakeInventoryOutRepo) MarkCancelled(ctx context.Context, id uuid.UUID, 
 type fakeStockAllocationRepo struct {
 	listUnreleasedResult []domain.StockAllocation
 	releaseCalls         []uuid.UUID
+	listByLineIDsCalls   int
 }
 
 func (f *fakeStockAllocationRepo) Create(ctx context.Context, alloc *domain.StockAllocation) error {
@@ -94,6 +96,11 @@ func (f *fakeStockAllocationRepo) Create(ctx context.Context, alloc *domain.Stoc
 }
 
 func (f *fakeStockAllocationRepo) ListUnreleasedByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockAllocation, error) {
+	return f.listUnreleasedResult, nil
+}
+
+func (f *fakeStockAllocationRepo) ListByInventoryOutLineIDs(ctx context.Context, lineIDs []uuid.UUID) ([]domain.StockAllocation, error) {
+	f.listByLineIDsCalls++
 	return f.listUnreleasedResult, nil
 }
 
@@ -116,7 +123,7 @@ func newTestInventoryOutAppWithPost(
 ) *fiber.App {
 	app := fiber.New()
 	h := NewInventoryOutHandler(
-		usecase.NewInventoryOutUsecase(repo, &fakeTxManager{}),
+		usecase.NewInventoryOutUsecase(repo, allocationRepo, batchRepo, &fakeTxManager{}),
 		usecase.NewInventoryOutPostUsecase(repo, batchRepo, balanceRepo, movementRepo, allocationRepo, &fakeTxManager{}, broadcaster),
 		usecase.NewInventoryOutCancelUsecase(repo, batchRepo, balanceRepo, movementRepo, allocationRepo, &fakeTxManager{}, broadcaster),
 	)
@@ -241,6 +248,131 @@ func TestInventoryOutHandler_Get(t *testing.T) {
 	}
 	if got.ID != doc.ID || len(got.Lines) != 1 {
 		t.Fatalf("unexpected response: %+v", got)
+	}
+}
+
+// TestInventoryOutHandler_Get_Draft_AllocationsEmpty asserts a draft
+// document's lines carry an explicit empty allocations array (not the field
+// omitted, not null) — PRD.md §7 decision, 2026-07-13 — and that the
+// allocation lookup is skipped entirely for drafts (no query needed since
+// nothing has posted yet).
+func TestInventoryOutHandler_Get_Draft_AllocationsEmpty(t *testing.T) {
+	doc := &domain.InventoryOut{
+		ID:     uuid.New(),
+		Status: domain.DocumentStatusDraft,
+		Lines:  []domain.InventoryOutLine{{ID: uuid.New(), ItemID: uuid.New(), Quantity: 5}},
+	}
+	allocationRepo := &fakeStockAllocationRepo{}
+	app := newTestInventoryOutAppWithPost(
+		&fakeInventoryOutRepo{getByIDResult: doc},
+		&fakeStockBatchRepo{}, &fakeStockBalanceRepo{}, &fakeStockMovementRepo{}, allocationRepo, &fakeBroadcaster{},
+	)
+
+	req := httptest.NewRequest("GET", "/api/inventory-outs/"+doc.ID.String(), nil)
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+
+	body, _ := io.ReadAll(resp.Body)
+	if !bytes.Contains(body, []byte(`"allocations":[]`)) {
+		t.Fatalf("expected explicit empty allocations array, got body: %s", body)
+	}
+	if allocationRepo.listByLineIDsCalls != 0 {
+		t.Fatalf("expected allocation lookup to be skipped for draft, got %d calls", allocationRepo.listByLineIDsCalls)
+	}
+}
+
+// TestInventoryOutHandler_Get_Posted_AllocationsSortedByBatchReceivedAt
+// proves the response demonstrates FIFO ordering: allocations come back
+// sorted oldest-batch-first regardless of the order the repo returns them in
+// (PRD.md §7 decision, 2026-07-13).
+func TestInventoryOutHandler_Get_Posted_AllocationsSortedByBatchReceivedAt(t *testing.T) {
+	lineID := uuid.New()
+	batchOld := uuid.New()
+	batchNew := uuid.New()
+	doc := &domain.InventoryOut{
+		ID:     uuid.New(),
+		Status: domain.DocumentStatusPosted,
+		Lines:  []domain.InventoryOutLine{{ID: lineID, ItemID: uuid.New(), Quantity: 60}},
+	}
+	// Deliberately returned newest-batch-first to prove the handler re-sorts.
+	allocationRepo := &fakeStockAllocationRepo{listUnreleasedResult: []domain.StockAllocation{
+		{InventoryOutLineID: lineID, StockBatchID: batchNew, Quantity: 10},
+		{InventoryOutLineID: lineID, StockBatchID: batchOld, Quantity: 50},
+	}}
+	batchRepo := &fakeStockBatchRepo{lockByIDsResult: []domain.StockBatch{
+		{ID: batchNew, ReceivedAt: time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC), UnitCost: 12},
+		{ID: batchOld, ReceivedAt: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), UnitCost: 10},
+	}}
+	app := newTestInventoryOutAppWithPost(
+		&fakeInventoryOutRepo{getByIDResult: doc},
+		batchRepo, &fakeStockBalanceRepo{}, &fakeStockMovementRepo{}, allocationRepo, &fakeBroadcaster{},
+	)
+
+	req := httptest.NewRequest("GET", "/api/inventory-outs/"+doc.ID.String(), nil)
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+
+	var got inventoryOutResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got.Lines) != 1 || len(got.Lines[0].Allocations) != 2 {
+		t.Fatalf("unexpected response: %+v", got)
+	}
+	allocs := got.Lines[0].Allocations
+	if allocs[0].BatchID != batchOld || allocs[0].Quantity != 50 {
+		t.Fatalf("expected oldest batch (50 units) first, got: %+v", allocs[0])
+	}
+	if allocs[1].BatchID != batchNew || allocs[1].Quantity != 10 {
+		t.Fatalf("expected newest batch (10 units) second, got: %+v", allocs[1])
+	}
+	if !allocs[0].BatchReceivedAt.Before(allocs[1].BatchReceivedAt) {
+		t.Fatalf("expected allocations sorted by batch_received_at ascending, got: %+v", allocs)
+	}
+}
+
+// TestInventoryOutHandler_Get_Cancelled_ShowsReleasedAt asserts a cancelled
+// document's allocations still appear with released_at populated — the
+// audit trail is never hidden (PRD.md §7 decision, 2026-07-13).
+func TestInventoryOutHandler_Get_Cancelled_ShowsReleasedAt(t *testing.T) {
+	lineID := uuid.New()
+	batchID := uuid.New()
+	releasedAt := time.Now()
+	doc := &domain.InventoryOut{
+		ID:     uuid.New(),
+		Status: domain.DocumentStatusCancelled,
+		Lines:  []domain.InventoryOutLine{{ID: lineID, ItemID: uuid.New(), Quantity: 50}},
+	}
+	allocationRepo := &fakeStockAllocationRepo{listUnreleasedResult: []domain.StockAllocation{
+		{InventoryOutLineID: lineID, StockBatchID: batchID, Quantity: 50, ReleasedAt: &releasedAt},
+	}}
+	batchRepo := &fakeStockBatchRepo{lockByIDsResult: []domain.StockBatch{
+		{ID: batchID, ReceivedAt: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), UnitCost: 10},
+	}}
+	app := newTestInventoryOutAppWithPost(
+		&fakeInventoryOutRepo{getByIDResult: doc},
+		batchRepo, &fakeStockBalanceRepo{}, &fakeStockMovementRepo{}, allocationRepo, &fakeBroadcaster{},
+	)
+
+	req := httptest.NewRequest("GET", "/api/inventory-outs/"+doc.ID.String(), nil)
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+
+	var got inventoryOutResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got.Lines) != 1 || len(got.Lines[0].Allocations) != 1 {
+		t.Fatalf("unexpected response: %+v", got)
+	}
+	if got.Lines[0].Allocations[0].ReleasedAt == nil {
+		t.Fatalf("expected released_at to be populated for cancelled document, got nil")
 	}
 }
 

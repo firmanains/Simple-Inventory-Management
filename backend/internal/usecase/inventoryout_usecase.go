@@ -13,12 +13,66 @@ import (
 // create/get/list freely, update/delete only while still draft (PRD.md §3
 // decision #5, §7 PUT semantics). Mirrors InventoryInUsecase.
 type InventoryOutUsecase struct {
-	repo domain.InventoryOutRepository
-	tx   domain.TxManager
+	repo           domain.InventoryOutRepository
+	allocationRepo domain.StockAllocationRepository
+	batchRepo      domain.StockBatchRepository
+	tx             domain.TxManager
 }
 
-func NewInventoryOutUsecase(repo domain.InventoryOutRepository, tx domain.TxManager) *InventoryOutUsecase {
-	return &InventoryOutUsecase{repo: repo, tx: tx}
+func NewInventoryOutUsecase(repo domain.InventoryOutRepository, allocationRepo domain.StockAllocationRepository, batchRepo domain.StockBatchRepository, tx domain.TxManager) *InventoryOutUsecase {
+	return &InventoryOutUsecase{repo: repo, allocationRepo: allocationRepo, batchRepo: batchRepo, tx: tx}
+}
+
+// LineAllocation is the joined view of a StockAllocation with its origin
+// batch's cost/date, for the Out detail page's FIFO evidence (PRD.md §8).
+type LineAllocation struct {
+	InventoryOutLineID uuid.UUID
+	StockBatchID       uuid.UUID
+	Quantity           int
+	UnitCost           float64
+	ReceivedAt         time.Time
+	ReleasedAt         *time.Time
+}
+
+// GetLineAllocations returns every allocation (released or not) for the
+// given Out line IDs, joined with each allocation's origin batch. Draft
+// documents have no lines posted yet, so callers only need to call this for
+// posted/cancelled documents.
+func (u *InventoryOutUsecase) GetLineAllocations(ctx context.Context, lineIDs []uuid.UUID) ([]LineAllocation, error) {
+	allocations, err := u.allocationRepo.ListByInventoryOutLineIDs(ctx, lineIDs)
+	if err != nil {
+		return nil, err
+	}
+	if len(allocations) == 0 {
+		return nil, nil
+	}
+
+	batchIDs := make([]uuid.UUID, len(allocations))
+	for i, a := range allocations {
+		batchIDs[i] = a.StockBatchID
+	}
+	batches, err := u.batchRepo.GetByIDs(ctx, batchIDs)
+	if err != nil {
+		return nil, err
+	}
+	batchByID := make(map[uuid.UUID]domain.StockBatch, len(batches))
+	for _, b := range batches {
+		batchByID[b.ID] = b
+	}
+
+	result := make([]LineAllocation, len(allocations))
+	for i, a := range allocations {
+		b := batchByID[a.StockBatchID]
+		result[i] = LineAllocation{
+			InventoryOutLineID: a.InventoryOutLineID,
+			StockBatchID:       a.StockBatchID,
+			Quantity:           a.Quantity,
+			UnitCost:           b.UnitCost,
+			ReceivedAt:         b.ReceivedAt,
+			ReleasedAt:         a.ReleasedAt,
+		}
+	}
+	return result, nil
 }
 
 func (u *InventoryOutUsecase) Create(ctx context.Context, out *domain.InventoryOut) (*domain.InventoryOut, error) {

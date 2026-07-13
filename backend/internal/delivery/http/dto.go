@@ -1,6 +1,7 @@
 package http
 
 import (
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -144,10 +145,33 @@ type inventoryOutRequest struct {
 	Lines           []inventoryOutLineRequest `json:"lines"`
 }
 
+// allocationResponse is one FIFO allocation an Out line consumed, embedded
+// in GET /api/inventory-outs/:id (PRD.md §7/§8 — "which batch, how much").
+// batch_received_at is the field that lets a reviewer verify FIFO ordering
+// directly from the JSON without cross-referencing another endpoint.
+type allocationResponse struct {
+	BatchID         uuid.UUID  `json:"batch_id"`
+	BatchReceivedAt time.Time  `json:"batch_received_at"`
+	BatchUnitCost   float64    `json:"batch_unit_cost"`
+	Quantity        int        `json:"quantity"`
+	ReleasedAt      *time.Time `json:"released_at,omitempty"`
+}
+
+func toAllocationResponse(a usecase.LineAllocation) allocationResponse {
+	return allocationResponse{
+		BatchID:         a.StockBatchID,
+		BatchReceivedAt: a.ReceivedAt,
+		BatchUnitCost:   a.UnitCost,
+		Quantity:        a.Quantity,
+		ReleasedAt:      a.ReleasedAt,
+	}
+}
+
 type inventoryOutLineResponse struct {
-	ID       uuid.UUID `json:"id"`
-	ItemID   uuid.UUID `json:"item_id"`
-	Quantity int       `json:"quantity"`
+	ID          uuid.UUID            `json:"id"`
+	ItemID      uuid.UUID            `json:"item_id"`
+	Quantity    int                  `json:"quantity"`
+	Allocations []allocationResponse `json:"allocations"`
 }
 
 type inventoryOutResponse struct {
@@ -168,9 +192,10 @@ func toInventoryOutResponse(out domain.InventoryOut) inventoryOutResponse {
 	lines := make([]inventoryOutLineResponse, len(out.Lines))
 	for i, l := range out.Lines {
 		lines[i] = inventoryOutLineResponse{
-			ID:       l.ID,
-			ItemID:   l.ItemID,
-			Quantity: l.Quantity,
+			ID:          l.ID,
+			ItemID:      l.ItemID,
+			Quantity:    l.Quantity,
+			Allocations: []allocationResponse{},
 		}
 	}
 	return inventoryOutResponse{
@@ -185,6 +210,29 @@ func toInventoryOutResponse(out domain.InventoryOut) inventoryOutResponse {
 		CreatedAt:       out.CreatedAt,
 		UpdatedAt:       out.UpdatedAt,
 		Lines:           lines,
+	}
+}
+
+// attachAllocations groups allocations by their Out line and assigns them to
+// the matching line in resp, sorted oldest-batch-first so the JSON itself
+// demonstrates FIFO ordering (PRD.md §7 decision, 2026-07-13). Draft lines
+// keep the empty slice toInventoryOutResponse already set — this is only
+// called for posted/cancelled documents.
+func attachAllocations(resp *inventoryOutResponse, allocations []usecase.LineAllocation) {
+	byLine := make(map[uuid.UUID][]usecase.LineAllocation, len(allocations))
+	for _, a := range allocations {
+		byLine[a.InventoryOutLineID] = append(byLine[a.InventoryOutLineID], a)
+	}
+	for i, line := range resp.Lines {
+		lineAllocs := byLine[line.ID]
+		sort.Slice(lineAllocs, func(i, j int) bool {
+			return lineAllocs[i].ReceivedAt.Before(lineAllocs[j].ReceivedAt)
+		})
+		out := make([]allocationResponse, len(lineAllocs))
+		for j, a := range lineAllocs {
+			out[j] = toAllocationResponse(a)
+		}
+		resp.Lines[i].Allocations = out
 	}
 }
 

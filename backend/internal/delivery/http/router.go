@@ -42,6 +42,8 @@ func RegisterRoutes(app *fiber.App, db *sqlx.DB) *ws.Hub {
 	inventoryOutHandler := NewInventoryOutHandler(
 		usecase.NewInventoryOutUsecase(
 			postgres.NewInventoryOutRepository(db),
+			postgres.NewStockAllocationRepository(db),
+			postgres.NewStockBatchRepository(db),
 			postgres.NewTxManager(db),
 		),
 		usecase.NewInventoryOutPostUsecase(

@@ -1,0 +1,309 @@
+### Yubiteck Inventory API — example requests
+#
+# Written for the VS Code "REST Client" extension (humao.rest-client):
+# each `### @name X` request's response fields can be referenced by later
+# requests as {{X.response.body.$.field}}. Run top to bottom in order —
+# later requests depend on IDs captured from earlier ones.
+#
+# Assumes `docker compose up --build` is running (backend on :8080) and
+# demo seed data already exists (2 warehouses, 5 items — see
+# backend/internal/seed/seed.go). This file creates its OWN warehouse and
+# item rather than reusing seed data, so it's safe to run repeatedly
+# without depleting the seed's own FIFO demo batches.
+
+@baseUrl = http://localhost:8080
+
+### Health check
+GET {{baseUrl}}/healthz
+
+
+### ============================================================
+### Master data
+### ============================================================
+
+### Create a warehouse
+# @name createWarehouse
+POST {{baseUrl}}/api/warehouses
+Content-Type: application/json
+
+{
+  "code": "WH-API-DEMO",
+  "name": "API Demo Warehouse"
+}
+
+###
+@warehouseId = {{createWarehouse.response.body.$.id}}
+
+### List warehouses
+GET {{baseUrl}}/api/warehouses
+
+
+### Create an item
+# @name createItem
+POST {{baseUrl}}/api/items
+Content-Type: application/json
+
+{
+  "sku": "SKU-API-DEMO",
+  "name": "API Demo Widget",
+  "unit": "pcs"
+}
+
+###
+@itemId = {{createItem.response.body.$.id}}
+
+### List items
+GET {{baseUrl}}/api/items
+
+
+### ============================================================
+### FIFO demo scenario (mirrors PRD.md TC-05):
+### post 2 Inventory In documents on different dates for the same
+### (item, warehouse), then post 1 Inventory Out that spans both batches.
+### ============================================================
+
+### Batch A: 50 units, older date (2026-01-01)
+# @name createInA
+POST {{baseUrl}}/api/inventory-ins
+Content-Type: application/json
+
+{
+  "reference_number": "API-DEMO-IN-A",
+  "warehouse_id": "{{warehouseId}}",
+  "doc_date": "2026-01-01",
+  "note": "FIFO demo — older batch",
+  "lines": [
+    { "item_id": "{{itemId}}", "quantity": 50, "unit_cost": 10.00 }
+  ]
+}
+
+###
+@inADocId = {{createInA.response.body.$.id}}
+
+### Post batch A — this is what actually creates the stock_batch row
+### (PRD.md §6.1: batches are born on POST, not on draft creation).
+POST {{baseUrl}}/api/inventory-ins/{{inADocId}}/post
+
+
+### Batch B: 30 units, newer date (2026-01-10)
+# @name createInB
+POST {{baseUrl}}/api/inventory-ins
+Content-Type: application/json
+
+{
+  "reference_number": "API-DEMO-IN-B",
+  "warehouse_id": "{{warehouseId}}",
+  "doc_date": "2026-01-10",
+  "note": "FIFO demo — newer batch",
+  "lines": [
+    { "item_id": "{{itemId}}", "quantity": 30, "unit_cost": 11.00 }
+  ]
+}
+
+###
+@inBDocId = {{createInB.response.body.$.id}}
+
+### Post batch B
+POST {{baseUrl}}/api/inventory-ins/{{inBDocId}}/post
+
+
+### Out for 60 units — must consume all 50 from batch A (older) first,
+### then 10 from batch B (newer). Draft only at this point, no stock
+### effect yet.
+# @name createOut
+POST {{baseUrl}}/api/inventory-outs
+Content-Type: application/json
+
+{
+  "reference_number": "API-DEMO-OUT-FIFO",
+  "warehouse_id": "{{warehouseId}}",
+  "doc_date": "2026-01-15",
+  "note": "FIFO demo — crosses both batches",
+  "lines": [
+    { "item_id": "{{itemId}}", "quantity": 60 }
+  ]
+}
+
+###
+@outDocId = {{createOut.response.body.$.id}}
+
+### Post the Out. Response's `lines[0].allocations` is empty here — only
+### GET reflects allocations (PRD.md §7 decision), see next request.
+POST {{baseUrl}}/api/inventory-outs/{{outDocId}}/post
+
+
+### Fetch the posted Out — `lines[0].allocations` now shows the FIFO
+### split: [{ quantity: 50, batch_received_at: "2026-01-01..." },
+###          { quantity: 10, batch_received_at: "2026-01-10..." }],
+### oldest batch first.
+GET {{baseUrl}}/api/inventory-outs/{{outDocId}}
+
+
+### Confirm the balance: 80 received - 60 taken = 20 remaining.
+GET {{baseUrl}}/api/items/{{itemId}}/stock
+
+
+### ============================================================
+### Cancel scenarios
+### ============================================================
+
+### Cancel the Out — releases both allocations back to their origin
+### batches (not "youngest/oldest available" — PRD.md §3 decision #2).
+### Balance should return to 80.
+POST {{baseUrl}}/api/inventory-outs/{{outDocId}}/cancel
+
+### Confirm the balance is back to 80.
+GET {{baseUrl}}/api/items/{{itemId}}/stock
+
+
+### Now cancel Inventory In A — its batch was never actually touched
+### (remaining_qty == initial_qty after the Out cancel above restored it),
+### so this succeeds: batch is deactivated, stock reversed.
+POST {{baseUrl}}/api/inventory-ins/{{inADocId}}/cancel
+
+
+### BATCH_ALREADY_CONSUMED demo (PRD.md §3 decision #1): post the Out
+### again (this time it will actually consume from batch B only, since
+### batch A is now cancelled/inactive), then try to cancel Inventory In
+### B — that should be rejected with 422 because its batch has been
+### partially consumed.
+# @name createOut2
+POST {{baseUrl}}/api/inventory-outs
+Content-Type: application/json
+
+{
+  "reference_number": "API-DEMO-OUT-PARTIAL",
+  "warehouse_id": "{{warehouseId}}",
+  "doc_date": "2026-01-16",
+  "lines": [
+    { "item_id": "{{itemId}}", "quantity": 10 }
+  ]
+}
+
+###
+@outDoc2Id = {{createOut2.response.body.$.id}}
+
+### Post it — consumes 10 of batch B's 30 units.
+POST {{baseUrl}}/api/inventory-outs/{{outDoc2Id}}/post
+
+### Expect 422 BATCH_ALREADY_CONSUMED — batch B now has
+### remaining_qty(20) < initial_qty(30).
+POST {{baseUrl}}/api/inventory-ins/{{inBDocId}}/cancel
+
+
+### ============================================================
+### List, filter, pagination (PRD.md §7 / TC-03)
+### ============================================================
+
+### All Inventory In documents, newest first
+GET {{baseUrl}}/api/inventory-ins
+
+### Filtered: only posted documents in this demo warehouse
+GET {{baseUrl}}/api/inventory-ins?status=posted&warehouse_id={{warehouseId}}
+
+### Filtered + paginated + date range
+GET {{baseUrl}}/api/inventory-ins?status=posted&date_from=2026-01-01&date_to=2026-01-31&page=1&per_page=10
+
+### Same filters apply to Inventory Out
+GET {{baseUrl}}/api/inventory-outs?warehouse_id={{warehouseId}}
+
+
+### ============================================================
+### Stock queries
+### ============================================================
+
+### Per-item stock, broken down by warehouse
+GET {{baseUrl}}/api/items/{{itemId}}/stock
+
+### Per-item movement ledger (append-only stock_movements), newest first
+GET {{baseUrl}}/api/items/{{itemId}}/stock/movements
+
+### Per-warehouse stock, one row per item
+GET {{baseUrl}}/api/warehouses/{{warehouseId}}/stock
+
+
+### ============================================================
+### Edit / delete a draft (PRD.md §3 decision #5 — draft only)
+### ============================================================
+
+### Create a throwaway draft to edit/delete
+# @name createDraft
+POST {{baseUrl}}/api/inventory-ins
+Content-Type: application/json
+
+{
+  "reference_number": "API-DEMO-DRAFT",
+  "warehouse_id": "{{warehouseId}}",
+  "doc_date": "2026-01-20",
+  "lines": [
+    { "item_id": "{{itemId}}", "quantity": 5, "unit_cost": 1.00 }
+  ]
+}
+
+###
+@draftId = {{createDraft.response.body.$.id}}
+
+### PUT replaces the whole document (header + all lines) in one shot —
+### not a per-line patch.
+PUT {{baseUrl}}/api/inventory-ins/{{draftId}}
+Content-Type: application/json
+
+{
+  "reference_number": "API-DEMO-DRAFT-EDITED",
+  "warehouse_id": "{{warehouseId}}",
+  "doc_date": "2026-01-21",
+  "lines": [
+    { "item_id": "{{itemId}}", "quantity": 9, "unit_cost": 1.50 }
+  ]
+}
+
+### Soft delete — disappears from list, stays in DB
+DELETE {{baseUrl}}/api/inventory-ins/{{draftId}}
+
+### Confirm it's gone from the default list
+GET {{baseUrl}}/api/inventory-ins?status=draft
+
+
+### ============================================================
+### Error scenarios
+### ============================================================
+
+### Duplicate reference_number → 409 DUPLICATE_REFERENCE
+### (createInA above already used "API-DEMO-IN-A")
+POST {{baseUrl}}/api/inventory-ins
+Content-Type: application/json
+
+{
+  "reference_number": "API-DEMO-IN-A",
+  "warehouse_id": "{{warehouseId}}",
+  "doc_date": "2026-01-01",
+  "lines": [
+    { "item_id": "{{itemId}}", "quantity": 1, "unit_cost": 1.00 }
+  ]
+}
+
+### Insufficient stock → 422 INSUFFICIENT_STOCK (batch B only has 20 left
+### at this point in the script; requesting far more than that)
+# @name createOverdraft
+POST {{baseUrl}}/api/inventory-outs
+Content-Type: application/json
+
+{
+  "reference_number": "API-DEMO-OUT-OVERDRAFT",
+  "warehouse_id": "{{warehouseId}}",
+  "doc_date": "2026-01-17",
+  "lines": [
+    { "item_id": "{{itemId}}", "quantity": 999999 }
+  ]
+}
+
+###
+@overdraftId = {{createOverdraft.response.body.$.id}}
+
+POST {{baseUrl}}/api/inventory-outs/{{overdraftId}}/post
+
+### Double-post → 422 INVALID_STATUS_TRANSITION (outDoc2 above is already posted)
+POST {{baseUrl}}/api/inventory-outs/{{outDoc2Id}}/post
+
+### Unknown id → 404 NOT_FOUND
+GET {{baseUrl}}/api/inventory-outs/00000000-0000-0000-0000-000000000000

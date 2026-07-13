@@ -97,6 +97,10 @@ type fakeStockBatchRepo struct {
 	lockByIDsErr    error
 	lockByIDsCalls  [][]uuid.UUID
 
+	getByIDsResult []domain.StockBatch
+	getByIDsErr    error
+	getByIDsCalls  [][]uuid.UUID
+
 	updateRemainingQtyCalls []updateRemainingQtyCall
 	deactivateCalls         []uuid.UUID
 }
@@ -125,6 +129,14 @@ func (f *fakeStockBatchRepo) LockBySourceInLineIDs(ctx context.Context, lineIDs 
 		return nil, f.lockBySourceInLineIDsErr
 	}
 	return f.lockBySourceInLineIDsResult, nil
+}
+
+func (f *fakeStockBatchRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) ([]domain.StockBatch, error) {
+	f.getByIDsCalls = append(f.getByIDsCalls, ids)
+	if f.getByIDsErr != nil {
+		return nil, f.getByIDsErr
+	}
+	return f.getByIDsResult, nil
 }
 
 func (f *fakeStockBatchRepo) LockByIDs(ctx context.Context, ids []uuid.UUID) ([]domain.StockBatch, error) {
