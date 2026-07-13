@@ -191,6 +191,405 @@ This is why the balance-row lock can't be dropped as "redundant" with the
 batch-row locks: it's the only lock guaranteed to exist even when the
 batch query comes back empty.
 
+## Application flows — under the hood
+
+Everything below traces real function/file names from this repo, not a
+paraphrase — if you want to follow along in the source, the file paths
+are exact.
+
+### 0. Booting the stack
+
+`docker compose up --build`, in the order things actually happen:
+
+1. `db` starts; its healthcheck (`pg_isready`) gates everything else.
+2. `backend` starts (`cmd/server/main.go`): loads env vars
+   (`config.Load()`), opens the Postgres pool (`database.Connect`), runs
+   every `.up.sql` migration embedded via `go:embed`
+   (`database.Migrate`), then `seed.Run(ctx, conn, cfg.Seed)` — which
+   checks `SELECT count(*) FROM items`; if non-zero it logs "seed
+   skipped" and returns immediately, otherwise it creates 2 warehouses, 5
+   items, and posts 5 Inventory In documents **through the real
+   `InventoryInUsecase.Create` + `InventoryInPostUsecase.Post` usecases**
+   (not raw `INSERT`s) — so the demo batches are born through the exact
+   same code path a real API call would use. A `ws.Hub` with zero
+   registered clients is passed in as the seed's `Broadcaster`; broadcast
+   is a no-op when nobody's listening, so this is safe.
+3. Once migrations+seed succeed, a Fiber app is created, CORS middleware
+   attached, `/healthz` registered, then `httpdelivery.RegisterRoutes`
+   wires the entire dependency graph — every repository, usecase, and
+   handler is constructed here and injected by hand (no DI framework) —
+   and returns the WS `Hub` so `main.go` can close it on shutdown.
+   `app.Listen` runs in its own goroutine; the main goroutine blocks on
+   `signal.NotifyContext` waiting for `SIGINT`/`SIGTERM`. On shutdown:
+   `hub.Close()` closes every connected client's send channel first
+   (each client's `writePump` sends a WS close frame and exits), *then*
+   `app.ShutdownWithContext` drains in-flight HTTP requests.
+4. `frontend` waits on `backend`'s healthcheck (`GET /healthz` via
+   `wget`, using `127.0.0.1` — see the git history for why `localhost`
+   doesn't work in that minimal image), then starts `npm run dev`.
+
+### 1. Opening the app in the browser
+
+`GET http://localhost:3000/` hits Nuxt's Nitro server (running *inside*
+the frontend container). Since `pages/index.vue` needs no data, Nitro
+server-renders the static HTML immediately and streams it down. The
+browser paints that HTML, then downloads the client JS bundle and
+**hydrates**: Vue attaches event listeners and reactivity onto the
+already-rendered DOM nodes rather than re-rendering from scratch (this
+matters later — see the hydration-race gotcha below). No WebSocket opens
+yet; that only happens once a page actually mounts
+`useStockSocket` (currently just `/stock`).
+
+### 2. Listing documents — `/inventory/in` (and `/inventory/out`, identical shape)
+
+`pages/inventory/in/index.vue`'s `<script setup>` runs two independent
+data flows on mount:
+
+- `useAsyncData('warehouses', () => warehouseService.list())` →
+  `services/warehouse.service.ts` → `services/http.ts`'s `request()` →
+  `resolveBaseURL()` checks `import.meta.server`; in the browser this is
+  `false`, so it picks `config.public.apiBase` =
+  `http://localhost:8080` → `$fetch('GET', 'http://localhost:8080/api/warehouses')`.
+- `useInventoryInList()` composable: `watch(filter, refresh, { immediate: true })`
+  fires `refresh()` immediately, which calls
+  `inventoryInService.list(filter)` →
+  `GET /api/inventory-ins?page=1&per_page=20`.
+
+On the backend, every request first passes through the CORS middleware
+registered in `main.go` (checks the `Origin` header against
+`CORS_ORIGIN`, answers `OPTIONS` preflights) before reaching the router.
+`inventoryInHandler.List` → `parseDocumentFilter` turns query params into
+a typed filter → `InventoryInUsecase.List` → the repository builds a
+dynamic `WHERE` clause per filter (`status`, `warehouse_id`, `date_from`,
+`date_to` — each optional, combinable), runs one `COUNT(*)` and one
+paginated `SELECT ... ORDER BY created_at DESC`, and the handler wraps
+the result in the `{ data, total, page, per_page, last_page }` shape.
+Once both promises resolve, Vue's reactivity re-renders
+`DocumentFilterBar`, `DocumentListTable`, and `PaginationControls` — no
+manual DOM manipulation anywhere in this codebase, everything is a
+reactive `ref`/`computed` binding.
+
+### 3. Creating a document (draft) — `/inventory/in/create`
+
+`DocumentForm.vue` holds `lines` as a local `ref<LineDraft[]>`; "+ Add
+line" just pushes another blank row into that array, Vue's `v-for`
+handles the rest. On submit, `handleSubmit()` builds a typed
+`InventoryInInput` and `emit('submit', payload)` — the component itself
+never calls `$fetch`, only the page does (a hard rule in this codebase:
+`services/` is the *only* place a URL or `$fetch` is allowed to appear).
+
+`create.vue`'s handler calls `inventoryInService.create(payload)` →
+`POST /api/inventory-ins` with the JSON body.
+
+Backend: `inventoryInHandler.Create` → `c.BodyParser` → 
+`buildInventoryInFromRequest` validates *before* touching the database
+(non-empty `reference_number`, valid `warehouse_id`, `doc_date` parses as
+`YYYY-MM-DD`, at least one line, every line's `quantity > 0`) — anything
+wrong returns `400 VALIDATION_ERROR` immediately, no usecase call at
+all. If valid, `InventoryInUsecase.Create` inserts the header + line rows
+in one transaction. If `reference_number` collides with an existing
+non-deleted document, Postgres itself rejects the `INSERT` with SQLSTATE
+`23505` against the partial unique index
+(`WHERE deleted_at IS NULL`) — the repository catches that specific
+`*pq.Error`, translates it to `domain.ErrDuplicateReference`, and
+`error_mapper.go` turns that into `409 DUPLICATE_REFERENCE`. This is
+deliberately **not** a check-then-insert — a check-then-insert has a race
+window between the `SELECT` and the `INSERT` that two concurrent requests
+with the same reference number could both slip through; letting the
+database's own constraint be the single source of truth closes that
+race entirely.
+
+A freshly created document has **no stock effect whatsoever** — and this
+isn't just "nothing calls the movement code yet," it's structurally
+impossible: `InventoryInUsecase` (the type behind Create/Get/List/
+Update/Delete) only holds a `domain.InventoryInRepository` and a
+`domain.TxManager` in its struct — it has no field for
+`StockMovementRepository`, `StockBatchRepository`, or
+`StockBalanceRepository` at all. Only `InventoryInPostUsecase` (a
+different Go type, injected separately) holds those. A draft literally
+cannot touch stock movements because the code that creates it doesn't
+have a handle to the repository that would.
+
+On success, the frontend gets back `201` with the full document body
+(`status: "draft"`) and `router.push` navigates client-side to
+`/inventory/in/{id}` — no page reload, Vue Router swaps the route
+component.
+
+### 4. Posting Inventory In — where a batch is actually born
+
+On the detail page, clicking "Post" sets `showPostConfirm = true`;
+`ConfirmDialog` is a plain `v-if`-gated overlay, no portal/teleport
+trickery. Confirming calls the composable's `post()` →
+`POST /api/inventory-ins/{id}/post` with an empty body.
+
+Backend (`InventoryInPostUsecase.Post`, `internal/usecase/inventoryin_post_usecase.go`):
+
+1. `tx.WithTx(ctx, fn)` opens a real `BeginTxx` transaction and stashes
+   the `*sqlx.Tx` on `ctx` via `context.WithValue` — every repository
+   call made with that `ctx` inside `fn` automatically participates in
+   this same transaction (`dbFromCtx` picks it off the context; nothing
+   about this is visible to the usecase layer, which never sees a
+   `*sqlx.Tx` directly — that's the Clean Architecture boundary
+   `depguard` enforces in CI).
+2. `inRepo.LockForUpdate(ctx, id)` → `SELECT ... FROM inventory_ins WHERE id=$1 FOR UPDATE`.
+   If `status != draft`, return `ErrInvalidStatusTransition` — the
+   closure returning a non-nil error makes `WithTx` call `tx.Rollback()`
+   before propagating, so nothing below ever executes.
+3. For each line: `balanceRepo.EnsureExists` runs
+   `INSERT INTO stock_balances (...) VALUES (...) ON CONFLICT DO NOTHING`
+   — this guarantees a row exists to lock even the very first time this
+   `(item, warehouse)` pair is ever touched — then
+   `balanceRepo.LockForUpdate` runs `SELECT ... FOR UPDATE` on it. This
+   is the serialization gate described in the Locking section above: any
+   other transaction trying to post/cancel against this same pair blocks
+   here until this one commits or rolls back.
+4. `batchRepo.Create` inserts the actual `stock_batches` row —
+   `remaining_qty = initial_qty = line.quantity`,
+   `received_at = doc_date`. **This is the literal moment a FIFO unit is
+   born** — nothing before this point created one, and a draft document
+   never will.
+5. `movementRepo.Create` inserts one `stock_movements` row,
+   `type = IN`. The repository for this table exposes `Create` and
+   nothing else — no `Update`, no `Delete` method exists on the Go type,
+   so append-only isn't just a convention, the compiler won't let you
+   call a method that was never written. (A DB trigger enforces the same
+   thing at the SQL level too, in case anything ever bypasses the Go
+   repository.)
+6. `balanceRepo.AdjustQty` runs
+   `UPDATE stock_balances SET qty = qty + $delta`.
+7. After every line: `inRepo.MarkPosted` sets
+   `status='posted', posted_at=now()`.
+8. The closure returns `nil` → `tx.Commit()` actually commits to
+   Postgres. `WithTx` returns.
+9. **Only now, outside the transaction**, does the usecase loop over
+   every `(item, warehouse)` pair it touched and call
+   `broadcaster.Broadcast(ctx, event)` — this is `Hub.Broadcast`
+   (`internal/delivery/ws/hub.go`): it resolves the item's SKU and the
+   warehouse's code (two more `SELECT`s, since the domain event only
+   carries IDs), marshals the exact wire shape from PRD.md §6.6, takes a
+   read lock on the hub's client map, and for every currently-registered
+   client does a **non-blocking** send:
+   `select { case c.send <- msg: default: <drop + log a warning> }` — a
+   slow or stuck client's buffered channel (capacity 16) filling up
+   never blocks the broadcast to everyone else.
+10. Each WS connection has its own `writePump` goroutine (spawned once
+    at connection-upgrade time) that's the *only* goroutine allowed to
+    write to that socket — WebSocket connections aren't safe for
+    concurrent writers. It blocks on reading from `c.send` and writes
+    whatever it gets straight to the wire. This is the goroutine that
+    actually pushes the `stock.updated` bytes down to a browser tab —
+    completely independent of, and not blocking, the HTTP response going
+    back to whichever tab made the original `POST /post` call.
+11. The handler responds `200` with the posted document body. Whether
+    that HTTP response or the WS broadcast to other tabs "arrives first"
+    in the browser is a race and doesn't matter — they're headed to
+    different places (one HTTP response to the caller, N WS frames to
+    everyone currently connected, including the caller's own `/stock`
+    tab if they have one open).
+
+Frontend: the composable's `post()` awaits that `200`, sets
+`document.value` to it, and Vue's reactivity flips `StatusBadge` from
+grey "draft" to green "posted" — no manual re-render code anywhere, the
+`:class` binding just reacts to the prop changing.
+
+### 5. Posting Inventory Out — FIFO consumption, step by step
+
+Same transaction skeleton as above, but the core loop
+(`InventoryOutPostUsecase.Post`,
+`internal/usecase/inventoryout_post_usecase.go`) is the part the whole
+system is graded on:
+
+1. Lock the document `FOR UPDATE`, must be `draft`.
+2. For each line: `EnsureExists` + `LockForUpdate` on `stock_balances`
+   (same gate as above).
+3. `batchRepo.LockFIFOBatches(itemID, warehouseID)` — **one query does
+   both the fetch and the lock**:
+   ```sql
+   SELECT * FROM stock_batches
+   WHERE item_id = $1 AND warehouse_id = $2
+     AND remaining_qty > 0 AND is_active
+   ORDER BY received_at ASC, id ASC
+   FOR UPDATE
+   ```
+   This is exactly what the partial index from the migration
+   (`(item_id, warehouse_id, received_at, id) WHERE remaining_qty > 0 AND is_active`)
+   exists to serve. `ORDER BY received_at ASC, id ASC` is the FIFO
+   ordering — oldest batch first, `id` as a deterministic tie-breaker
+   for same-timestamp batches. Every row this query returns is now
+   locked; no other transaction can touch any of these specific batches
+   until this one finishes.
+4. Sum `remaining_qty` across the locked batches. If that sum is less
+   than the line's requested quantity, return
+   `&domain.ErrInsufficientStock{Available: ..., Requested: ...}` — the
+   closure returns non-nil, `WithTx` rolls back **everything**, including
+   the `stock_balances` row that `EnsureExists` may have just inserted
+   for a brand-new pair. Nothing observable changes. The handler maps
+   this via `errors.As` (not `errors.Is` — it's a typed error carrying
+   data, not a sentinel) to `422 INSUFFICIENT_STOCK` with a message that
+   names both numbers: `"insufficient stock: available 20, requested 999999"`.
+5. Otherwise, walk the locked batches oldest-first, consuming
+   `min(batch.remaining_qty, still_needed)` from each:
+   - `UPDATE stock_batches SET remaining_qty = remaining_qty - taken`
+   - `INSERT INTO stock_allocations` — one row per batch touched,
+     recording exactly which batch and how much
+   - `INSERT INTO stock_movements` type=`OUT` — again, one row *per
+     batch touched*, not one merged row for the whole line. An Out that
+     spans 3 batches produces 3 allocation rows and 3 movement rows.
+6. `balanceRepo.AdjustQty(-line.quantity)`.
+7. `MarkPosted`, commit, then broadcast — identical mechanism to
+   Inventory In above.
+
+**Right after posting**, the frontend detail page needs to show the FIFO
+split, but `GET /api/inventory-outs/{id}` is where allocations actually
+get attached — `InventoryOutHandler.Get` only calls
+`uc.GetLineAllocations(lineIDs)` (which joins
+`StockAllocationRepository.ListByInventoryOutLineIDs` against
+`StockBatchRepository.GetByIDs` for each batch's `received_at`/
+`unit_cost`, then `attachAllocations` in `dto.go` sorts by
+`batch_received_at` ascending — **this sort is what proves oldest-batch-
+first directly in the JSON**, without the client having to
+cross-reference anything) when `status != draft`. The `POST /post`
+response itself always carries `allocations: []` on every line (that's
+`toInventoryOutResponse`'s unconditional default — enrichment only ever
+happens in `Get`). This was a real bug caught by this project's own E2E
+test during development: `useInventoryOutDetail`'s `post()` doesn't just
+use the `POST` response — it calls the post endpoint, then immediately
+issues a second request, a plain `GET`, before returning. Skipping that
+second call would leave the allocation table looking empty right after
+posting, even though the allocations exist in the database from the
+moment the transaction committed.
+
+### 6. Cancelling — reversing without ever rewriting history
+
+**Cancel Inventory In** (`InventoryInCancelUsecase.Cancel`): locks the
+document (must be `posted`), locks the `stock_balances` row, then locks
+*every batch this specific document gave birth to*
+(`LockBySourceInLineIDs`). If **any** of those batches has
+`remaining_qty < initial_qty` — meaning some Out has already consumed
+from it — the whole cancel is rejected with `422 BATCH_ALREADY_CONSUMED`
+and nothing changes; this is checked *inside* the transaction, after the
+lock, so a concurrent Out can't sneak in and consume from a batch that's
+simultaneously being cancelled. If every batch is untouched, each one is
+marked `is_active = false` (never deleted — it stays in the table for
+audit, just excluded from future FIFO queries by the `is_active` filter
+in `LockFIFOBatches`), one `REVERSAL_IN` movement is inserted per batch,
+and the balance is decremented by each batch's `initial_qty`.
+
+**Cancel Inventory Out** (`InventoryOutCancelUsecase.Cancel`): locks the
+document (must be `posted`), locks the relevant `stock_balances` rows,
+then fetches every *unreleased* allocation this document made
+(`ListUnreleasedByInventoryOutLineIDs`) and locks the **specific origin
+batches those allocations point to** (`LockByIDs` — not a fresh FIFO
+query). This is the concrete mechanics behind "release to origin batch,
+never youngest/oldest available" (Decisions table #2): for each
+allocation, its exact `stock_batch_id` gets its quantity added back
+(`remaining_qty += allocation.quantity`), the allocation itself is
+marked `released_at = now()` (never deleted — same audit-trail
+philosophy as everything else), one `REVERSAL_OUT` movement is inserted
+per batch touched, and the balance is incremented back. Both cancel
+flows broadcast afterward through the exact same `Hub.Broadcast`
+mechanism as posting.
+
+### 7. The `/stock` dashboard and the realtime pipeline end to end
+
+Navigating to `/stock` mounts `useStockDashboard()`
+(`composables/useStockDashboard.ts`), which does two independent things
+on mount:
+
+**REST side:** `watch(warehouseFilter, refresh, { immediate: true })`
+fires once immediately. There's no single "all balances" endpoint in
+this API, so `refresh()` fetches the warehouse list once (cached after
+first call), then calls `GET /api/warehouses/{id}/stock` for every
+target warehouse in parallel (`Promise.all`) and flattens the results
+into one `rows: StockRow[]` array of `{ item, warehouse, qty }`.
+
+**WebSocket side:** `useStockSocket({ onMessage, onReconnected })` runs
+inside `onMounted` (browser-only — this never executes during SSR) and
+opens `new WebSocket(wsURL())`, where `wsURL()` reads
+`config.public.wsUrl` → `ws://localhost:8080/api/stock/realtime`.
+
+On the backend, `ws.RegisterRoute`'s middleware checks
+`websocket.IsWebSocketUpgrade(c)`; if the request doesn't carry an
+`Upgrade` header it falls through as a normal (rejected) HTTP request,
+otherwise it's handed to Fiber's websocket handler, which upgrades the
+TCP connection. `newClient` wraps the raw `*websocket.Conn` with a
+buffered `send chan []byte` (capacity 16), `hub.register(client)` adds
+it to the hub's mutex-protected client map, and two goroutines are
+spawned: `writePump` (drains `send` to the socket, and also pings every
+`pingPeriod` to keep the connection alive through proxies/NATs that kill
+idle TCP connections) and `readPump` (blocks on `ReadMessage` purely to
+detect the browser closing the tab or a missed pong — the server never
+expects the browser to send anything on this connection; it's one-way by
+design).
+
+When the WS `open` event fires client-side, `status.value = 'connected'`
+(the indicator turns green). If `reconnectAttempts > 0` at that point —
+meaning this was a reconnect, not the first connect — `onReconnected()`
+fires, which is wired to the dashboard's `refresh()`: **it re-fetches
+everything over REST before trusting any further WS message**, because
+anything broadcast while disconnected is gone forever — there's no
+server-side replay buffer, `Hub.Broadcast` only ever reaches whoever is
+in its live client map *at that exact moment*.
+
+When some other tab (or the same tab, in another window) posts or
+cancels a document, the sequence from steps 4–6 above ends with
+`Hub.Broadcast` pushing a `stock.updated` frame to this tab's socket.
+The `message` listener fires, `JSON.parse`s it, and
+`useStockDashboard.handleMessage(event)` runs:
+
+- Computes `key = "${item_id}:${warehouse_id}"` — **both IDs together**,
+  deliberately, so an event for warehouse A never lights up a row for
+  the same item sitting in warehouse B.
+- Finds the matching row in the local `rows` array and mutates
+  `row.qty = event.qty` directly — Vue's reactivity system detects the
+  property write on that one object and re-renders just that cell, not
+  the whole table.
+- Calls `flash(key)`, which sets `highlighted[key] = true` on a
+  `reactive({})` object (Vue 3's Proxy-based `reactive` tracks property
+  *addition*, not just mutation of existing keys — this is why a plain
+  object works here instead of needing a `Set` wrapped in extra
+  reactivity boilerplate). The row's `:class` binding picks up
+  `bg-yellow-100`; a `setTimeout` deletes that key 1500ms later (tracked
+  the same way), and the `transition-colors duration-1000` Tailwind class
+  makes it fade back out smoothly instead of snapping off.
+- If no row matches (a brand-new `(item, warehouse)` pair with no prior
+  balance), it calls `refresh()` instead of trying to synthesize a new
+  row from the event payload alone.
+
+If the connection drops — a real network blip, or (as exercised by this
+project's own E2E reconnect test) the backend process itself shutting
+down, which calls `hub.Close()`, closing every client's `send` channel
+and making each `writePump` send a close frame — the frontend's `close`
+listener sets `status = 'reconnecting'` (indicator turns amber) and
+schedules a reconnect with exponential backoff (`1s, 2s, 4s, ...` capped
+at `30s`). When the timer fires, `connect()` opens a **brand-new**
+`WebSocket` object (a closed one can't be reused) and the entire
+handshake above repeats from scratch.
+
+### 8. What happens on any error, end to end
+
+Every domain-layer error is a Go sentinel (`domain.ErrNotFound`,
+`ErrDuplicateReference`, `ErrInvalidStatusTransition`,
+`ErrBatchAlreadyConsumed`) or a typed struct that carries data
+(`*domain.ErrInsufficientStock{Available, Requested}`).
+`error_mapper.go`'s single `mapError` function is the *only* place in
+the whole backend that turns one of these into an HTTP status + machine
+code, via `errors.Is`/`errors.As` — never by string-matching
+`err.Error()`, so error messages can be worded however's clearest for a
+human without silently breaking error classification.
+
+On the frontend, `services/http.ts`'s `request()` wraps every `$fetch`
+call. Nuxt's `$fetch` throws a `FetchError` on any non-2xx response,
+whose `.data` is the parsed JSON body; if `.data.error` is present, it's
+re-thrown as a typed `ApiRequestError(status, { code, message })`
+instead of the generic fetch error, so any composable can branch on
+`err.code` if it ever needs finer-grained handling than "show the
+message." Right now every composable just does
+`err instanceof Error ? err.message : '...'` and renders it in a red
+`<p>` — simple, but the typed `code` is there and plumbed through end to
+end for when a page needs to react differently to, say,
+`INSUFFICIENT_STOCK` versus `DUPLICATE_REFERENCE`.
+
 ## Example: COGS query
 
 `unit_cost` is stored per batch specifically so COGS (cost of goods
