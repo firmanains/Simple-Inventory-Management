@@ -112,7 +112,7 @@ throughout — copied verbatim from `PRD.md` §3:
 graph LR
   Browser["Browser"]
   Nuxt["Nuxt 3 Frontend :3000<br/>(Nitro SSR + dev server)"]
-  Fiber["Fiber Backend :8080<br/>(Clean Architecture: delivery -&gt; usecase -&gt; domain)"]
+  Fiber["Fiber Backend :8080<br/>(Clean Architecture: delivery to usecase to domain)"]
   Hub["WS Broadcast Hub<br/>(in-process)"]
   PG[("Postgres :5432")]
 
@@ -147,13 +147,13 @@ sequenceDiagram
 
   loop each line
     F->>DB: UPSERT stock_balances (item,warehouse), then SELECT ... FOR UPDATE
-    F->>DB: SELECT stock_batches WHERE remaining_qty>0 AND is_active<br/>ORDER BY received_at ASC, id ASC FOR UPDATE
+    F->>DB: SELECT stock_batches WHERE remaining_qty is positive AND is_active,<br/>ORDER BY received_at ASC, id ASC FOR UPDATE
     loop each batch until line quantity satisfied
       F->>DB: UPDATE stock_batches SET remaining_qty = remaining_qty - taken
       F->>DB: INSERT stock_allocations (out_line, batch, taken)
       F->>DB: INSERT stock_movements (type=OUT, batch, taken)
     end
-    Note over F,DB: total available &lt; requested -&gt; ROLLBACK, 422 INSUFFICIENT_STOCK
+    Note over F,DB: if total available is less than requested, ROLLBACK with 422 INSUFFICIENT_STOCK
   end
 
   F->>DB: UPDATE stock_balances SET qty = qty - total (per item,warehouse)
