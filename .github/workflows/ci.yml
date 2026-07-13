@@ -45,10 +45,13 @@ jobs:
       # depguard (Clean Architecture layer boundaries, .golangci.yml at
       # repo root) runs as part of this — it's a golangci-lint linter, not
       # a separate step.
+      # .golangci.yml uses the v2 config schema, which needs action v7+ and
+      # golangci-lint v2. Both are pinned: an unpinned `latest` is what broke
+      # this step when golangci-lint rolled over from v1 to v2.
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v9
         with:
-          version: latest
+          version: v2.12.2
           working-directory: backend
           args: --config=../.golangci.yml
 
