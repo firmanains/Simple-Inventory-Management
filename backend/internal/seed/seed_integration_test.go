@@ -18,7 +18,7 @@ func newTestDB(t *testing.T) *sqlx.DB {
 
 	dsn := os.Getenv("TEST_DATABASE_DSN")
 	if dsn == "" {
-		dsn = "postgres://postgres:postgres@localhost:5432/yubiteck?sslmode=disable"
+		dsn = "postgres://postgres:postgres@localhost:5432/inventory?sslmode=disable"
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

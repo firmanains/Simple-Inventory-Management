@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 type StockBalanceRepository struct {

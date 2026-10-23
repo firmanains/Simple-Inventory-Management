@@ -7,7 +7,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 type StockBatchRepository struct {

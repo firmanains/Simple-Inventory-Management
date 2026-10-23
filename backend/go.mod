@@ -1,4 +1,4 @@
-module yubiteck/backend
+module inventory/backend
 
 go 1.26.3
 

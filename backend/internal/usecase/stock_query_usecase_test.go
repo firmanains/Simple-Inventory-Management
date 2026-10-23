@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 func TestStockQueryUsecase_GetItemStock(t *testing.T) {

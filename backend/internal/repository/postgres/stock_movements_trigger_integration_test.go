@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 // TestStockMovementsTrigger_RejectsUpdateAndDelete verifies the DB-level

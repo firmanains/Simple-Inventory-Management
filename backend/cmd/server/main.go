@@ -10,10 +10,10 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 
-	httpdelivery "yubiteck/backend/internal/delivery/http"
-	"yubiteck/backend/internal/infrastructure/config"
-	"yubiteck/backend/internal/infrastructure/database"
-	"yubiteck/backend/internal/seed"
+	httpdelivery "inventory/backend/internal/delivery/http"
+	"inventory/backend/internal/infrastructure/config"
+	"inventory/backend/internal/infrastructure/database"
+	"inventory/backend/internal/seed"
 )
 
 func main() {

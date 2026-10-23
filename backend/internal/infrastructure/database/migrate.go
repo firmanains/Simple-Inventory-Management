@@ -9,7 +9,7 @@ import (
 	"github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 
-	"yubiteck/backend/migrations"
+	"inventory/backend/migrations"
 )
 
 // Migrate applies all pending golang-migrate migrations embedded in the binary.

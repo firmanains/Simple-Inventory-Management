@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
-	"yubiteck/backend/internal/usecase"
+	"inventory/backend/internal/domain"
+	"inventory/backend/internal/usecase"
 )
 
 // TestInventoryOutUsecase_GetLineAllocations_RealDB proves the Out detail

@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 func TestInventoryInCancelUsecase_Cancel_Success(t *testing.T) {

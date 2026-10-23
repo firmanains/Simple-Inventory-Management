@@ -6,8 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
-	"yubiteck/backend/internal/usecase"
+	"inventory/backend/internal/domain"
+	"inventory/backend/internal/usecase"
 )
 
 type createWarehouseRequest struct {

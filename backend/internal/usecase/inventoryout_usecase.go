@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 // InventoryOutUsecase covers the draft lifecycle of Inventory Out documents:

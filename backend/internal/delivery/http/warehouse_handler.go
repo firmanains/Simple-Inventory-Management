@@ -5,7 +5,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
-	"yubiteck/backend/internal/usecase"
+	"inventory/backend/internal/usecase"
 )
 
 type WarehouseHandler struct {

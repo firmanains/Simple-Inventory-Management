@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 func createTestWarehouse(t *testing.T, ctx context.Context, repo *WarehouseRepository) domain.Warehouse {
@@ -320,4 +320,3 @@ func TestInventoryInRepository_LockForUpdate(t *testing.T) {
 		t.Fatalf("expected ErrNotFound for unknown id, got %v", err)
 	}
 }
-

@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 func newTestInventoryOut(warehouseID uuid.UUID, itemID uuid.UUID, refNumber string, docDate time.Time) *domain.InventoryOut {

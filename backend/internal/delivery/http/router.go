@@ -4,9 +4,9 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/jmoiron/sqlx"
 
-	"yubiteck/backend/internal/delivery/ws"
-	"yubiteck/backend/internal/repository/postgres"
-	"yubiteck/backend/internal/usecase"
+	"inventory/backend/internal/delivery/ws"
+	"inventory/backend/internal/repository/postgres"
+	"inventory/backend/internal/usecase"
 )
 
 // RegisterRoutes wires repositories, usecases, and handlers, attaches all

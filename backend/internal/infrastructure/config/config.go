@@ -13,7 +13,7 @@ type Config struct {
 func Load() Config {
 	return Config{
 		Port:        getEnv("PORT", "8080"),
-		DatabaseDSN: getEnv("DATABASE_DSN", "postgres://postgres:postgres@localhost:5432/yubiteck?sslmode=disable"),
+		DatabaseDSN: getEnv("DATABASE_DSN", "postgres://postgres:postgres@localhost:5432/inventory?sslmode=disable"),
 		CORSOrigin:  getEnv("CORS_ORIGIN", "http://localhost:3000"),
 		Seed:        getEnv("SEED", "true") == "true",
 	}

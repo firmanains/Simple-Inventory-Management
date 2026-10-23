@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"yubiteck/backend/internal/domain"
-	"yubiteck/backend/internal/usecase"
+	"inventory/backend/internal/domain"
+	"inventory/backend/internal/usecase"
 )
 
 // countingBroadcaster is a real.domain.Broadcaster used only in tests, so the

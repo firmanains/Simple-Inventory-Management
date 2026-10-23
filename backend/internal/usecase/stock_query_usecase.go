@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 // StockQueryUsecase serves the read-only stock endpoints (PRD.md §7). It

@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 type WarehouseUsecase struct {

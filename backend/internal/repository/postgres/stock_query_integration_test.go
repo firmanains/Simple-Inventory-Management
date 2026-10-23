@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"yubiteck/backend/internal/usecase"
+	"inventory/backend/internal/usecase"
 )
 
 func TestStockQueryUsecase_GetItemStock_TotalQtyAggregation(t *testing.T) {

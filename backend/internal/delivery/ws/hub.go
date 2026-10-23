@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 // Hub implements domain.Broadcaster over WebSocket. It fans out every

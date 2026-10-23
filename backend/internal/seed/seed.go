@@ -8,10 +8,10 @@ import (
 
 	"github.com/jmoiron/sqlx"
 
-	"yubiteck/backend/internal/delivery/ws"
-	"yubiteck/backend/internal/domain"
-	"yubiteck/backend/internal/repository/postgres"
-	"yubiteck/backend/internal/usecase"
+	"inventory/backend/internal/delivery/ws"
+	"inventory/backend/internal/domain"
+	"inventory/backend/internal/repository/postgres"
+	"inventory/backend/internal/usecase"
 )
 
 type seedItem struct {

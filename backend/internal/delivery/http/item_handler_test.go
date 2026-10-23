@@ -10,8 +10,8 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
-	"yubiteck/backend/internal/usecase"
+	"inventory/backend/internal/domain"
+	"inventory/backend/internal/usecase"
 )
 
 type fakeItemRepo struct {

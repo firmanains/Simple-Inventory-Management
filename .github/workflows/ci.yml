@@ -17,7 +17,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: yubiteck
+          POSTGRES_DB: inventory
         ports:
           - 5432:5432
         options: >-
@@ -37,7 +37,7 @@ jobs:
         run: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
 
       - name: Apply migrations
-        run: migrate -path migrations -database "postgres://postgres:postgres@localhost:5432/yubiteck?sslmode=disable" up
+        run: migrate -path migrations -database "postgres://postgres:postgres@localhost:5432/inventory?sslmode=disable" up
 
       - name: go vet
         run: go vet ./...
@@ -57,7 +57,7 @@ jobs:
 
       - name: go test
         env:
-          TEST_DATABASE_DSN: postgres://postgres:postgres@localhost:5432/yubiteck?sslmode=disable
+          TEST_DATABASE_DSN: postgres://postgres:postgres@localhost:5432/inventory?sslmode=disable
         run: go test ./...
 
   frontend:

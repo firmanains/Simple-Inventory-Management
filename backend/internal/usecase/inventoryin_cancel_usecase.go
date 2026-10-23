@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 // InventoryInCancelUsecase implements PRD.md §6.4: cancelling a posted

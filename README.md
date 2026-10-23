@@ -1,4 +1,4 @@
-# Yubiteck — Mini Inventory Management System
+# Mini Inventory Management System
 
 Document-based inventory management (Inventory In/Out) with
 `draft → posted → cancelled` lifecycle, multi-warehouse stock scoped
@@ -37,16 +37,16 @@ skip themselves (unit tests still run). Example, against a throwaway
 container:
 
 ```bash
-docker run -d --name yubiteck-test-db -e POSTGRES_USER=postgres \
-  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=yubiteck -p 15432:5432 postgres:16-alpine
+docker run -d --name inventory-test-db -e POSTGRES_USER=postgres \
+  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=inventory -p 15432:5432 postgres:16-alpine
 
 migrate -path backend/migrations \
-  -database "postgres://postgres:postgres@localhost:15432/yubiteck?sslmode=disable" up
+  -database "postgres://postgres:postgres@localhost:15432/inventory?sslmode=disable" up
 
-TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:15432/yubiteck?sslmode=disable" \
+TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:15432/inventory?sslmode=disable" \
   go test ./backend/...
 
-docker rm -f yubiteck-test-db
+docker rm -f inventory-test-db
 ```
 
 Frontend:
@@ -80,7 +80,7 @@ Covers (mapped to the acceptance criteria in `PRD.md` §9):
 | Variable | Where | Default | Purpose |
 |---|---|---|---|
 | `PORT` | backend | `8080` | HTTP listen port |
-| `DATABASE_DSN` | backend | `postgres://postgres:postgres@localhost:5432/yubiteck?sslmode=disable` | Postgres connection string |
+| `DATABASE_DSN` | backend | `postgres://postgres:postgres@localhost:5432/inventory?sslmode=disable` | Postgres connection string |
 | `CORS_ORIGIN` | backend | `http://localhost:3000` | Allowed browser origin |
 | `SEED` | backend | `true` | Run demo seed on boot if `items` table is empty |
 | `NUXT_PUBLIC_API_BASE` | frontend | `http://localhost:8080` | Browser-facing API base URL |

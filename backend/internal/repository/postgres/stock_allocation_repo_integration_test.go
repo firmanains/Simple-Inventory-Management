@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"yubiteck/backend/internal/domain"
+	"inventory/backend/internal/domain"
 )
 
 func TestStockAllocationRepository_CreateAndListUnreleasedAndRelease(t *testing.T) {
